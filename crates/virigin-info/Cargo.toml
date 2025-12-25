@@ -1,0 +1,21 @@
+[package]
+name = "skyward-info"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+libc = { workspace = true }
+prost = "0.14.4"
+rsproperties = { version = "0.6.0", features = ["builder"] }
+skyward-block = { path = "../virigin-block" }
+skyward-config = { path = "../virigin-config" }
+skyward-sys = { path = "../virigin-sys" }
+skyward-vab = { path = "../virigin-vab" }
+
+[dev-dependencies]
+tempfile = "3.27.0"

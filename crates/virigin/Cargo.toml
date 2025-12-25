@@ -1,0 +1,56 @@
+[package]
+name = "skyward"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The phone is an iQOO model; `iqoo-brand` adds its wordmark's image.
+iqoo = ["skyward-ui/iqoo"]
+iqoo-brand = ["skyward-ui/iqoo-brand", "skyward-ui/iqoo"]
+
+[[bin]]
+name = "skyward"
+path = "src/main.rs"
+
+[dependencies]
+aes-gcm = "0.10.3"
+ring = "0.17"
+flate2 = "1.1.10"
+tar = "0.4.46"
+anyhow = { workspace = true }
+clap = { version = "4.5.51", features = ["derive"] }
+skyward-config = { path = "../virigin-config" }
+skyward-block = { path = "../virigin-block" }
+skyward-vab = { path = "../virigin-vab" }
+skyward-modules = { path = "../virigin-modules" }
+skyward-info = { path = "../virigin-info" }
+skyward-install = { path = "../virigin-install" }
+skyward-sys = { path = "../virigin-sys" }
+skyward-lp = { path = "../virigin-lp" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zstd = { version = "0.14.3", default-features = false }
+
+[target.'cfg(target_os = "android")'.dependencies]
+evdev = "0.13.2"
+hex = { workspace = true }
+skyward-backup = { path = "../virigin-backup" }
+skyward-binder = { path = "../virigin-binder" }
+skyward-crypto = { path = "../virigin-crypto" }
+skyward-files = { path = "../virigin-files" }
+zip = { version = "8.6.0", default-features = false }
+libc = { workspace = true }
+procfs = { version = "0.18.0", default-features = false }
+skyward-ui = { path = "../virigin-ui" }
+skyward-mtp = { path = "../virigin-mtp" }
+skyward-omapi = { path = "../virigin-omapi" }
+skyward-programs = { path = "../virigin-programs" }
+skyward-systems = { path = "../virigin-systems" }
+skyward-net = { path = "../virigin-net" }
+ureq = { version = "=3.5.0", default-features = false }

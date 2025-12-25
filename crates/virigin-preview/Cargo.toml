@@ -1,0 +1,26 @@
+[package]
+name = "skyward-preview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "skyward-preview"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+png = "0.17.16"
+serde = { workspace = true }
+toml = { workspace = true }
+skyward-config = { path = "../virigin-config" }
+skyward-info = { path = "../virigin-info" }
+skyward-install = { path = "../virigin-install" }
+skyward-net = { path = "../virigin-net" }
+skyward-systems = { path = "../virigin-systems" }
+skyward-ui = { path = "../virigin-ui" }
+skyward-vab = { path = "../virigin-vab" }

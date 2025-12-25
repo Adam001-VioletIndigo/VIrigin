@@ -2,19 +2,15 @@
 
 [English](README.md) | 简体中文
 
-<img src="docs/poster.png" alt="VIrigin —— 适合 vivo / iQOO / Xiaomi 机型的 Rust 恢复环境" width="100%">
+<img src="crates/skyward-ui/resources/images/Main_About.png" alt="关于本机页面的主图：蓝色天空上的 VIrigin 字标" width="100%">
 
-VIrigin 是使用 Rust 从零编写的 recovery，不基于 TWRP，也不基于 AOSP 原生 recovery。仓库内置
-23 个设备配置（`devices/*.toml`，含 Xiaomi 14、Redmi 8、vivo/iQOO 等），并不绑定单一机型；
-本分支是 **vivo PD2141**（iQOO 8 Pro，型号 V2141A）的移植，并带有 **VIrigin** 界面：vivo Sans
-字体、iQOO 字标、明暗两套主题，以及一个会说出自己跑在哪台机上的「关于本机」页。
+上图是 recovery「关于本机」页面的主图。**图中背景里的角色形象版权归 Adam001 所有。**
+使用或修改该形象需征得本人同意。它不属于公开范畴，下方的许可证以及本仓库的其他任何内容
+都不构成对该形象的授权。
 
-版本号自建（v1.0.x），对应上游 kirklin/skyward v0.6.1 基线，见 [VERSION.md](VERSION.md)。
-
-## 「关于本机」主图的版权
-
-「关于本机」页面主图背景中的角色形象 **版权归 Adam001 所有**。使用或修改该形象需征得本人
-同意。它不属于公开范畴，下方的许可证以及本仓库的其他任何内容都不构成对该形象的授权。
+VIrigin 是使用 Rust 从零编写的 recovery。本分支是 **vivo PD2141**（iQOO 8 Pro，型号
+V2141A）的移植，并带有 **VIrigin** 界面：vivo Sans 字体、iQOO 字标、明暗两套主题，以及
+一个会说出自己跑在哪台机上的「关于本机」页。
 
 ## VIrigin 能做什么
 
@@ -35,18 +31,13 @@ VIrigin 是使用 Rust 从零编写的 recovery，不基于 TWRP，也不基于 
 - **系统模块。** 「高级」里的「系统模块」读取 `/data/adb/modules`，按 KernelSU 的方式
   列出模块，可启用、禁用、标记卸载，也可撤销卸载标记。安全模式开关会让 KernelSU 在下次
   启动 Android 时禁用所有模块并跳过脚本。
-- **备份与恢复。** 系统、应用、照片和 IMEI。备份可设 AES-256-GCM 密码加密（PBKDF2 派生
-  密钥），恢复时输密码自动解密。也能读取 TWRP 的备份：旧的 nandroid 文件夹
-  （`backup.yml` + tar 镜像）和新的 gzip 分片格式（`<分区>.win000` 起，带 `.info` 索引与
-  `.sha2` 校验）都可以转换后恢复。
+- **备份与恢复。** 系统、应用、照片和 IMEI。
 - **文件管理与终端。** 手机上的文件，手机上的 root shell。
 - **连接电脑。** 走 USB 传文件、刷分区。
 - **清除数据。** 每一个选项都先说明它会清掉什么。
 - **替换官方 recovery。** 系统对 recovery 提的要求 VIrigin 都会应答，所以官方那个可以来回
   刷。
 - **搜索。** 敲几个字母就能找到页面。
-- **日志打包。** 一键把 recovery 日志归档到存储，方便反馈问题。
-- **主题外置。** `/data/media/0/VIrigin/theme.json` 可以自定义每个页面的颜色。
 - **高级工具。** 出问题时先来这里。
 - **关于本机。** 电池健康度、充电循环次数这些读数。
 - 重启到系统、recovery、fastboot、bootloader 或 EDL，以及切换槽位。
@@ -115,24 +106,24 @@ VIrigin 更新页问的是本仓库的 release，不是上游的：
 
 ```sh
 SKYWARD_MODEL=PD2141 cargo ndk -t arm64-v8a --platform 30 build --release \
-  -p skyward -p skyward-pack
+  -p skyward -p skyward-pack --features skyward/vi
 ```
 
 换别人自己的图，任何机型都可以：
 
 ```sh
 SKYWARD_ABOUT_IMAGE=~/my-hero.png cargo ndk -t arm64-v8a --platform 30 build \
-  --release -p skyward -p skyward-pack
+  --release -p skyward -p skyward-pack --features skyward/vi
 ```
 
-8 位 RGB 或 RGBA 的 PNG 都行。图会被缩放到主图卡片里，所以不要求特定尺寸。画这张图的 VIrigin 界面自 v1.0.4
-起是所有构建的默认，不再需要单独的 feature。
+8 位 RGB 或 RGBA 的 PNG 都行。图会被缩放到主图卡片里，所以不要求特定尺寸。画这张图的是
+VIrigin 界面，也就是 `vi` 这个 feature；不带它的构建照样会把图嵌进去，只是不会画出来。
 
 ## 构建
 
 ```sh
 export SKYWARD_MODEL=PD2141
-cargo ndk -t arm64-v8a --platform 30 build --release -p skyward -p skyward-pack
+cargo ndk -t arm64-v8a --platform 30 build --release -p skyward -p skyward-pack --features skyward/vi
 cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
 ```
 

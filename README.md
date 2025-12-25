@@ -2,24 +2,17 @@
 
 English | [简体中文](README.zh-CN.md)
 
-<img src="docs/poster.png" alt="VIrigin — a Rust recovery for vivo / iQOO / Xiaomi phones" width="100%">
+<img src="crates/skyward-ui/resources/images/Main_About.png" alt="The About phone page's hero: the VIrigin wordmark over a blue sky" width="100%">
 
-VIrigin is a recovery written in Rust, from scratch — not based on TWRP or the
-AOSP stock recovery. The repository ships 23 device configs (`devices/*.toml`,
-among them Xiaomi 14, Redmi 8 and vivo/iQOO phones), so it is not tied to one
-device. This branch is the port to the **vivo PD2141** (iQOO 8 Pro, model
-V2141A), with the **VIrigin** interface: vivo Sans, the iQOO wordmark, a light
-and a dark theme, and an About page that names the phone it runs on.
+The picture above is the hero of the **About phone** page. **The character in the
+background of that artwork is © Adam001.** Using it, or changing it, needs his
+permission. It is not public material, and neither the licence below nor
+anything else in this repository grants a right to it.
 
-The version line is this branch's own (v1.0.x), against the upstream
-kirklin/skyward v0.6.1 baseline; see [VERSION.md](VERSION.md).
-
-## About the artwork
-
-The character in the background of the **About phone** page's artwork is
-**© Adam001**. Using it, or changing it, needs his permission. It is not public
-material, and neither the licence below nor anything else in this repository
-grants a right to it.
+VIrigin is a recovery written in Rust, from scratch. This branch is the port to
+the **vivo PD2141** (iQOO 8 Pro, model V2141A), with the **VIrigin** interface:
+vivo Sans, the iQOO wordmark, a light and a dark theme, and an About page that
+names the phone it runs on.
 
 ## What VIrigin does
 
@@ -49,12 +42,7 @@ own. What is on the menu:
   lists KernelSU-style modules, with enable, disable, uninstall-on-reboot and
   undo controls. Safe mode makes KernelSU disable every module and skip its
   scripts on the next Android boot.
-- **Backup and restore.** The system, apps, photos and the IMEI. A backup can
-  be sealed with an AES-256-GCM password (the key derived by PBKDF2), and a
-  sealed one asks for the password and opens itself when restored. VIrigin also
-  reads TWRP's backups: the old nandroid folders (`backup.yml` plus tar images)
-  and the newer gzip shard format (`<partition>.win000` on, with an `.info`
-  index and a `.sha2` beside each shard) are converted and restored.
+- **Backup and restore.** The system, apps, photos and the IMEI.
 - **File manager and terminal.** The phone's files, and a root shell, on the
   phone.
 - **Connecting a computer.** Files and partitions over USB.
@@ -62,9 +50,6 @@ own. What is on the menu:
 - **Replacing the stock recovery.** VIrigin answers the requests a system makes
   of a recovery, so the stock one can be flashed back and forth.
 - **Search.** A few letters find a page.
-- **Log packing.** One tap archives the recovery's logs to the storage, ready
-  to be shared.
-- **External themes.** `/data/media/0/VIrigin/theme.json` recolours every page.
 - **Advanced.** The tools to reach for when something breaks.
 - **About phone.** Battery health and charge cycles among the readings.
 - Reboot to system, recovery, fastboot, bootloader or EDL, and switch slots.
@@ -145,25 +130,26 @@ So this branch's own picture for this phone:
 
 ```sh
 SKYWARD_MODEL=PD2141 cargo ndk -t arm64-v8a --platform 30 build --release \
-  -p skyward -p skyward-pack
+  -p skyward -p skyward-pack --features skyward/vi
 ```
 
 and somebody else's picture, on any phone:
 
 ```sh
 SKYWARD_ABOUT_IMAGE=~/my-hero.png cargo ndk -t arm64-v8a --platform 30 build \
-  --release -p skyward -p skyward-pack
+  --release -p skyward -p skyward-pack --features skyward/vi
 ```
 
 Any 8-bit RGB or RGBA PNG will do. It is scaled to the hero card, so it does not
 have to be a particular size. The picture is drawn by the VIrigin interface,
-which every build has since v1.0.4.
+which is the `vi` feature; a build without it still embeds a hero but never shows
+one.
 
 ## Building
 
 ```sh
 export SKYWARD_MODEL=PD2141
-cargo ndk -t arm64-v8a --platform 30 build --release -p skyward -p skyward-pack
+cargo ndk -t arm64-v8a --platform 30 build --release -p skyward -p skyward-pack --features skyward/vi
 cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
 ```
 
