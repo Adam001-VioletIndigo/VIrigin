@@ -4,8 +4,10 @@
 use anyhow::{bail, ensure, Context, Result};
 use serde::Deserialize;
 
-/// Where GitHub answers which release of Skyward is the newest.
-pub const LATEST: &str = "https://api.github.com/repos/kirklin/skyward/releases/latest";
+/// Where GitHub answers which release of Skyward is the newest. This branch
+/// asks its own repository, not upstream: the releases here are the VIrigin
+/// builds for this phone, and upstream's zips are for other phones. (VIrigin)
+pub const LATEST: &str = "https://api.github.com/repos/Adam001-VioletIndigo/VIrigin/releases/latest";
 
 /// The version of GitHub's API the answer is read as.
 const API_VERSION: &str = "2022-11-28";

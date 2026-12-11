@@ -2848,10 +2848,17 @@ impl Pages<'_> {
             }
             Effect::StopBackup => self.backuper.as_ref().context("there is no backup or restore to stop")?.stop(),
             Effect::ReadUpdate => {
-                let slot = self.info.slot.context("only an A/B phone has an update to merge")?;
-                // A merge followed tells where it stands itself.
-                if self.merger.is_none() {
-                    self.app.set_update(skyward_vab::standing(slot)?);
+                // A phone with one slot has no update to merge. The page can
+                // still say that, and the rest of it still works. Failing the
+                // whole recovery because a page was opened killed it on the
+                // stock Android 14 phone. (VIrigin)
+                if let Some(slot) = self.info.slot {
+                    // A merge followed tells where it stands itself.
+                    if self.merger.is_none() {
+                        self.app.set_update(skyward_vab::standing(slot)?);
+                    }
+                } else {
+                    self.app.set_update(Standing::None);
                 }
                 // An update in the other slot starts with that slot,
                 // which a system's updater may not have set yet.

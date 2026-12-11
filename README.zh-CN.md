@@ -62,6 +62,22 @@ V2141A）的移植，并带有 **VIrigin** 界面：vivo Sans 字体、iQOO 字�
 
 验证了什么、怎么验的，在 [docs/pd2141.md](docs/pd2141.md)。
 
+## 两个 Android 版本
+
+同一个 recovery 程序既跑在原厂 Android 14 的机上，也跑在 Android 16 移植上。
+两边的 vendor HAL 文件相同；不同的是打包时用的官方 recovery 底包，所以用
+`-Android 14` 或 `-Android 16` 选对应的 ramdisk。`/data` 密钥是不是按版本存放，
+从手机本身读出来，不做假设。单槽机没有更新需要合并，打开更新页会如实说明，
+而不是把 recovery 结束掉。
+
+## 更新
+
+Skyward 更新页问的是本仓库的 release，不是上游的：
+`https://api.github.com/repos/Adam001-VioletIndigo/VIrigin/releases/latest`。
+页面版式照系统自己的更新页来：版本号放大并带 New 标记，一张带色块的卡片，
+底部一颗整宽按钮。给这台机发布的包要命名成
+`skyward-<tag>-pd2141-<底包版本>.zip`，也就是 release 工作流给出的名字。
+
 ## 编译进去的是哪张「关于本机」主图
 
 主图在编译界面时就定了，不是画页面时才选。`crates/skyward-ui/build.rs` 把选中的 PNG 复制
@@ -114,12 +130,17 @@ target/aarch64-linux-android/release/skyward-pack recovery \
   --binary target/aarch64-linux-android/release/skyward \
   --system-init target/system-init/aarch64-linux-android/release/system-init \
   --config devices/pd2141.toml \
-  --font <vivo Sans Bold> --font-license <它的授权文本> \
-  --mono <vivo Sans Bold> --mono-license <它的授权文本> \
+  --font crates/skyward-ui/resources/fonts/vivoSans-Bold.ttf \
+  --font-license crates/skyward-ui/resources/fonts/vivoSans-License.txt \
+  --mono crates/skyward-ui/resources/fonts/vivoSans-Bold.ttf \
+  --mono-license crates/skyward-ui/resources/fonts/vivoSans-License.txt \
   --modules-dir <厂商内核模块> --trim --out skyward-pd2141.img
 ```
 
-vivo Sans 字体和厂商内核模块都来自手机自带的固件，同样不在本仓库里。
+vivo Sans Bold 和 vivo 自己的授权文本随仓库分发，在
+`crates/skyward-ui/resources/fonts/`，与 vivo 发布的文件逐字节一致，未经修改；
+来源见 [PROVENANCE.md](crates/skyward-ui/resources/fonts/PROVENANCE.md)。厂商内核
+模块仍来自手机固件，不在本仓库里。
 
 ## 刷入
 

@@ -78,6 +78,24 @@ Not there yet:
 
 What was checked, and how, is in [docs/pd2141.md](docs/pd2141.md).
 
+## Two Android versions
+
+The same recovery program runs on the stock Android 14 phone and on the
+Android 16 port. The two share the same vendor HAL files; what differs is the
+stock recovery the image is packed on, so `-Android 14` or `-Android 16` picks
+the matching ramdisk base. Whether the `/data` keys are versioned is read from
+the phone itself, not assumed. A single-slot phone has no update to merge, and
+opening the update page says so instead of ending the recovery.
+
+## Updates
+
+The Skyward update page asks this repository's releases, not upstream's:
+`https://api.github.com/repos/Adam001-VioletIndigo/VIrigin/releases/latest`.
+Its layout follows the system's own update page: the version set large with a
+New badge, a card with a colour chip, and one full-width button. A release for
+this phone has to be named `skyward-<tag>-pd2141-<stock build>.zip`, which is
+the name the release workflow gives it.
+
 ## Which About picture is built in
 
 The hero is picked when the interface is compiled, not when the page is drawn.
@@ -137,13 +155,17 @@ target/aarch64-linux-android/release/skyward-pack recovery \
   --binary target/aarch64-linux-android/release/skyward \
   --system-init target/system-init/aarch64-linux-android/release/system-init \
   --config devices/pd2141.toml \
-  --font <vivo Sans Bold> --font-license <its agreement> \
-  --mono <vivo Sans Bold> --mono-license <its agreement> \
+  --font crates/skyward-ui/resources/fonts/vivoSans-Bold.ttf \
+  --font-license crates/skyward-ui/resources/fonts/vivoSans-License.txt \
+  --mono crates/skyward-ui/resources/fonts/vivoSans-Bold.ttf \
+  --mono-license crates/skyward-ui/resources/fonts/vivoSans-License.txt \
   --modules-dir <the vendor modules> --trim --out skyward-pd2141.img
 ```
 
-The vivo Sans file and the vendor modules come from the phone's own firmware and
-are not in this repository either.
+vivo Sans Bold and vivo's own agreement ship with the repository in
+`crates/skyward-ui/resources/fonts/`, byte for byte as vivo distributed them;
+see [PROVENANCE.md](crates/skyward-ui/resources/fonts/PROVENANCE.md). The vendor
+modules still come from the phone's firmware and are not in this repository.
 
 ## Flashing
 

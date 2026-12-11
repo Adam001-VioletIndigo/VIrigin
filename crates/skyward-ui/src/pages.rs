@@ -2820,6 +2820,65 @@ pub fn part_work(cx: &Ctx) -> Frame {
 /// where an update the system installed stands, merging it into the slot it
 /// went to: how far a merge under way has come, and a swipe to merge one
 /// that waits there for the system to start it.
+/// The VIrigin update pages open the way the system's own does: the version
+/// set large, a New badge beside it when a newer one is known, and a card
+/// holding the version and the size of its package. The small colour chip
+/// in the card is drawn here, not supplied as a picture. Both the system
+/// update page and the Skyward update page use this. (VIrigin)
+#[cfg(feature = "vi")]
+fn vi_update_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, label: &str, version: &str, size: Option<&str>, newer: bool) -> f32 {
+    let m = t.m;
+    let x = m.margin;
+    let w = m.w as f32 - m.margin * 2.0;
+    let px = m.dp(28.0);
+    c.text_top(&f.title, version, x, top + m.dp(6.0), px, t.pal.text, Some(w - m.dp(70.0)));
+    if newer {
+        let bw = m.dp(38.0);
+        let bh = m.dp(18.0);
+        let bx = x + c.text_width(&f.title, version, px).min(w - bw) + m.dp(8.0);
+        let by = top + m.dp(10.0);
+        c.fill_round_rect(bx, by, bw, bh, bh / 2.0, RED);
+        c.text_center_in(&f.badge, "New", bx + bw / 2.0, by + bh / 2.0, m.dp(10.0), Rgba::rgb(255, 255, 255), bw - m.dp(6.0));
+    }
+    let card_top = top + m.dp(48.0);
+    let card_h = m.dp(86.0);
+    c.fill_round_rect(x, card_top, w, card_h, m.card_radius, t.pal.card);
+    c.text_top(&f.label, label, x + m.inner, card_top + m.dp(12.0), m.label_px, t.pal.section, Some(w - m.inner * 2.0));
+    let room = w - m.dp(90.0);
+    if let Some(size) = size {
+        c.text_top(&f.body, size, x + m.inner, card_top + m.dp(36.0), m.sub_px, t.pal.text, Some(room));
+        c.text_top(&f.heading, version, x + m.inner, card_top + m.dp(56.0), m.row_title_px, t.pal.text, Some(room));
+    } else {
+        c.text_top(&f.heading, version, x + m.inner, card_top + m.dp(42.0), m.row_title_px, t.pal.text, Some(room));
+    }
+    let chip = m.dp(52.0);
+    let chip_x = x + w - m.inner - chip;
+    let chip_y = card_top + (card_h - chip) / 2.0;
+    // fill_round_rect_graded passes the absolute pixel row to the closure,
+    // not a share of the height: normalize it here or the colour wraps.
+    c.fill_round_rect_graded(chip_x, chip_y, chip, chip, m.dp(14.0), &|fy| {
+        let p = ((fy - chip_y) / chip).clamp(0.0, 1.0);
+        Rgba::rgb(
+            (101.0 + 135.0 * p) as u8,
+            (99.0 + 9.0 * p) as u8,
+            (200.0 - 126.0 * p) as u8,
+        )
+    });
+    card_top + card_h + m.dp(12.0)
+}
+
+/// The one action a VIrigin page offers, set as a full-width pill the way
+/// the system's own update page sets Download and install. (VIrigin)
+#[cfg(feature = "vi")]
+fn vi_pill(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, label: &str) -> Rect {
+    let m = t.m;
+    let w = m.w as f32 - m.margin * 2.0;
+    let h = m.dp(52.0);
+    c.fill_round_rect(m.margin, top, w, h, h / 2.0, t.pal.accent);
+    c.text_center_in(&f.heading, label, m.margin + w / 2.0, top + h / 2.0, m.row_title_px, Rgba::rgb(255, 255, 255), w - h);
+    Rect::new(m.margin, top, w, h)
+}
+
 pub fn update(cx: &Ctx) -> Frame {
     let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
     let mut c = long_page(cx);
@@ -2833,10 +2892,34 @@ pub fn update(cx: &Ctx) -> Frame {
         return Frame::new(t, fit(c, t, y), out, l.pick(texts::page::UPDATE), top);
     }
     let mut y = top;
+    // The VIrigin update page opens the way the system's own does: the
+    // version in the size of a page title, and one card saying what the
+    // newest one is and how big it is. It replaces the "current version"
+    // section below, which says the same thing in one row. (VIrigin)
+    #[cfg(feature = "vi")]
+    {
+        let newest = match &s.check {
+            Check::Answered(Some(r)) => Some(r),
+            _ => None,
+        };
+        let newer = newest.is_some() && i.os_version.as_deref() != newest.map(|r| r.version.as_str());
+        let title = match newest {
+            Some(r) if newer => r.version.clone(),
+            _ => i.os_version.clone().unwrap_or_else(|| VERSION.to_string()),
+        };
+        let label = l.pick(if newer { texts::update::NEW_VERSION } else { texts::update::CURRENT_VERSION });
+        let size = newest.map(|r| match r.length {
+            Some(n) => fmt::file_size(n),
+            None => fmt::package_size(&r.size),
+        });
+        y = vi_update_card(&mut c, t, f, y, label, &title, size.as_deref(), newer);
+    }
+    #[cfg(not(feature = "vi"))]
     if let Some(v) = &i.os_version {
         y = widgets::section_first(&mut c, t, f, y, l.pick(texts::common::THIS_PHONE));
         y = widgets::info_card(&mut c, t, f, y, &[(l.pick(texts::update::CURRENT_VERSION), v.clone())]);
     }
+    let _ = i;
     if s.update_server {
         let online_update = l.pick(texts::update::ONLINE);
         y = if y == top { widgets::section_first(&mut c, t, f, y, online_update) } else { widgets::section(&mut c, t, f, y, online_update) };
@@ -2865,6 +2948,15 @@ pub fn update(cx: &Ctx) -> Frame {
         let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
         out.push(Hit { rect: track, action: Action::Confirm(Confirm::Merge) });
         y = widgets::footnote(&mut c, t, f, track.y + track.h, l.pick(texts::update::CANT_GO_BACK));
+    }
+    // The system page's own download needs a vendor update server, which
+    // neither of these phones has. The button at the bottom leads to the
+    // Skyward update page instead, where the release is on GitHub. (VIrigin)
+    #[cfg(feature = "vi")]
+    {
+        let r = vi_pill(&mut c, t, f, y + t.m.card_gap, l.pick(texts::update::CHECK));
+        out.push(Hit { rect: r, action: Action::CheckSkyward });
+        y = r.y + r.h;
     }
     Frame::new(t, fit(c, t, y), out, l.pick(texts::page::UPDATE), top)
 }
@@ -2907,17 +2999,39 @@ fn online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
             };
             y = widgets::progress_card(c, t, f, y + t.m.card_gap, heading, &detail, share);
             let label = l.pick(if job.stopping { texts::update::PAUSING } else { texts::update::PAUSE });
-            let stop = widgets::list(c, t, f, y + t.m.card_gap, &[Row::new(label).trail(Trail::None)]);
-            if !job.stopping {
-                out.extend(hits(&stop.rows, &[Action::StopDownload]));
+            #[cfg(feature = "vi")]
+            {
+                let r = vi_pill(c, t, f, y + t.m.card_gap, label);
+                if !job.stopping {
+                    out.push(Hit { rect: r, action: Action::StopDownload });
+                }
+                y = r.y + r.h;
             }
-            y = stop.bottom;
+            #[cfg(not(feature = "vi"))]
+            {
+                let stop = widgets::list(c, t, f, y + t.m.card_gap, &[Row::new(label).trail(Trail::None)]);
+                if !job.stopping {
+                    out.extend(hits(&stop.rows, &[Action::StopDownload]));
+                }
+                y = stop.bottom;
+            }
         }
         (_, Have::Whole(_)) => {
-            let row = Row::new(l.pick(texts::page::INSTALL)).subtitle(l.pick(texts::update::DOWNLOADED_TO_STORAGE));
-            let install = widgets::list(c, t, f, y + t.m.card_gap, &[row]);
-            out.extend(hits(&install.rows, &[Action::InstallDownloaded]));
-            y = install.bottom;
+            let label = l.pick(texts::page::INSTALL);
+            #[cfg(feature = "vi")]
+            {
+                y = widgets::footnote(c, t, f, y, l.pick(texts::update::DOWNLOADED_TO_STORAGE));
+                let r = vi_pill(c, t, f, y + t.m.card_gap, label);
+                out.push(Hit { rect: r, action: Action::InstallDownloaded });
+                y = r.y + r.h;
+            }
+            #[cfg(not(feature = "vi"))]
+            {
+                let row = Row::new(label).subtitle(l.pick(texts::update::DOWNLOADED_TO_STORAGE));
+                let install = widgets::list(c, t, f, y + t.m.card_gap, &[row]);
+                out.extend(hits(&install.rows, &[Action::InstallDownloaded]));
+                y = install.bottom;
+            }
         }
         (job, have) => {
             match job.as_ref().and_then(|j| j.outcome.as_ref()) {
@@ -2937,10 +3051,22 @@ fn online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
             } else {
                 had.as_deref()
             };
-            let row = Row::new(title);
-            let download = widgets::list(c, t, f, y + t.m.card_gap, &[sub.map_or(row, |sub| row.subtitle(sub))]);
-            out.extend(hits(&download.rows, &[Action::Download]));
-            y = download.bottom;
+            #[cfg(feature = "vi")]
+            {
+                if let Some(sub) = &sub {
+                    y = widgets::footnote(c, t, f, y, sub);
+                }
+                let r = vi_pill(c, t, f, y + t.m.card_gap, title);
+                out.push(Hit { rect: r, action: Action::Download });
+                y = r.y + r.h;
+            }
+            #[cfg(not(feature = "vi"))]
+            {
+                let row = Row::new(title);
+                let download = widgets::list(c, t, f, y + t.m.card_gap, &[sub.map_or(row, |sub| row.subtitle(sub))]);
+                out.extend(hits(&download.rows, &[Action::Download]));
+                y = download.bottom;
+            }
         }
     }
     let saved = texts::update::saved_in(l, DOWNLOADS);
@@ -2965,12 +3091,32 @@ fn downloaded(l: Lang, progress: Progress, rate: u64) -> (&'static str, String, 
 /// Skyward's own update: the build running now; Skyward's newest release
 /// on GitHub, and updating to it; then what to note before updating.
 pub fn skyward_update(cx: &Ctx) -> Frame {
-    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let mut c = long_page(cx);
     let top = t.m.content_top;
     let mut out = Vec::new();
-    let y = widgets::section_first(&mut c, t, f, top, l.pick(texts::common::THIS_PHONE));
-    let y = widgets::info_card(&mut c, t, f, y, &[(l.pick(texts::update::CURRENT_VERSION), VERSION.to_string())]);
+    let mut y = top;
+    // The VIrigin Skyward update page uses the same opening as the system's
+    // update page: big version, New badge, one card. The plain pages keep
+    // the section and the one-row card they have always had. (VIrigin)
+    #[cfg(feature = "vi")]
+    {
+        let newest = match &s.skyward_check {
+            SkywardCheck::Answered(n) => Some(n),
+            _ => None,
+        };
+        let newer = newest.map_or(false, |n| n.newer);
+        let title = newest.map(|n| n.version.clone()).unwrap_or_else(|| VERSION.to_string());
+        let label = l.pick(if newer { texts::update::NEW_VERSION } else { texts::update::CURRENT_VERSION });
+        let size = newest.and_then(|n| n.build.as_ref()).map(|b| fmt::file_size(b.size));
+        y = vi_update_card(&mut c, t, f, y, label, &title, size.as_deref(), newer);
+    }
+    #[cfg(not(feature = "vi"))]
+    {
+        let first = widgets::section_first(&mut c, t, f, top, l.pick(texts::common::THIS_PHONE));
+        y = widgets::info_card(&mut c, t, f, first, &[(l.pick(texts::update::CURRENT_VERSION), VERSION.to_string())]);
+    }
+    let _ = s;
     let y = widgets::section(&mut c, t, f, y, l.pick(texts::update::ONLINE));
     let y = skyward_online(&mut c, cx, y, &mut out);
     let points = [l.pick(texts::skyward_update::FROM_GITHUB), l.pick(texts::skyward_update::BOTH_SLOTS), l.pick(texts::skyward_update::REBOOT_TO_USE)];
@@ -3062,13 +3208,26 @@ fn skyward_online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
                 Some(SkywardEnd::Updated(_)) => unreachable!("an update that went in shows how it did"),
                 None => {}
             }
-            let mut row = Row::new(l.pick(texts::skyward_update::DOWNLOAD_AND_UPDATE));
-            if !s.online() {
-                row = row.subtitle(l.pick(texts::update::WLAN_FIRST));
+            let label = l.pick(texts::skyward_update::DOWNLOAD_AND_UPDATE);
+            #[cfg(feature = "vi")]
+            {
+                if !s.online() {
+                    y = widgets::footnote(c, t, f, y, l.pick(texts::update::WLAN_FIRST));
+                }
+                let r = vi_pill(c, t, f, y + gap, label);
+                out.push(Hit { rect: r, action: Action::UpdateSkyward });
+                r.y + r.h
             }
-            let update = widgets::list(c, t, f, y + gap, &[row]);
-            out.extend(hits(&update.rows, &[Action::UpdateSkyward]));
-            update.bottom
+            #[cfg(not(feature = "vi"))]
+            {
+                let mut row = Row::new(label);
+                if !s.online() {
+                    row = row.subtitle(l.pick(texts::update::WLAN_FIRST));
+                }
+                let update = widgets::list(c, t, f, y + gap, &[row]);
+                out.extend(hits(&update.rows, &[Action::UpdateSkyward]));
+                update.bottom
+            }
         }
     }
 }
