@@ -1,0 +1,12 @@
+[package]
+name = "lz4flex-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = { workspace = true }
+lz4_flex = "0.14.0"
+cpio = "0.4.1"
+flate2 = "1.1.10"
+abootimg-oxide = "0.5.2"

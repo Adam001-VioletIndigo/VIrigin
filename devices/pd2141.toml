@@ -1,0 +1,191 @@
+# PD2141 (vivo V2141A / SM8350 "Lahaina") device configuration for Skyward.
+#
+# Source of every value, in order of preference:
+#   1. a fact read from the phone itself in a READ-ONLY survey (adb shell
+#      getprop / cat of world-readable files; no partition written, no stock
+#      image modified, nothing flashed);
+#   2. a skyward-config schema default that this file states explicitly;
+#   3. omitted, with the reason in a comment. A guessed value would make
+#      Skyward mis-drive the hardware, which is worse than a missing line.
+#
+# Parsed for real with the crate Skyward ships (crates/skyward-config). Its
+# Device struct is this schema; unknown keys are rejected by toml+serde, so
+# this file is a compile-and-run-verified instance, not a sketch.
+
+[device]
+# ro.product.device read on the running phone is PD2141: the codename in
+# capitals, as vivo spells it, and what the About page shows for 设备代号.
+codename = "PD2141"
+brand = "vivo"
+# ro.product.model read on the running phone is V2141A, the model number the
+# vendor build itself carries.
+model = "V2141A"
+# The name the phone is sold as. The running phone carries no property with
+# it: ro.product.marketname, ro.vendor.product.marketname, ro.product.odm.
+# marketname, ro.vivo.marketname, ro.iqoo.model and ro.vivo.model were all
+# read empty (getprop, READ-ONLY survey). So it is stated here from the name
+# the owner gave for this model: the iQOO 8 Pro, model number V2141A.
+marketname = "iQOO 8 Pro"
+# The battery the build advertises, in mAh. This phone's pack is a two-cell
+# 4500 mAh one, and its vendor fuel-summary module reports a single cell as
+# the design capacity (charge_full_design 2210000 µAh = 2210 mAh, the same
+# figure the bq28z610 gauge gives). Skyward scales the present full capacity
+# with the design by the same factor, so the wear it shows keeps the share
+# the gauge measured.
+design_mah = 4500
+# Single slot, proven from the boot chain: /proc/cmdline (kernel cmdline
+# actually used by the running phone) has no androidboot.slot_suffix and
+# every /dev/block/by-name entry is unsuffixed (no *_a / *_b). The stock
+# vendor fstab.default's /data line carries no "slotselect".
+ab = false
+soc = { hans = "Snapdragon 888 (SM8350/Lahaina)", hant = "Snapdragon 888 (SM8350/Lahaina)", en = "Snapdragon 888 (SM8350/Lahaina)" }
+# ro.product.device = PD2141, ro.product.model = V2141A (getprop). The
+# upstream default ro.build.display.id was not verified on this phone, so
+# vivo's own vendor OS property is used: ro.vivo.build.version.incremental
+# (observed value on the running phone: 9.10.2).
+os_version_prop = "ro.vivo.build.version.incremental"
+
+[display]
+# Stock logical mode: the boot cmdline names the panel qcom,mdss_dsi_
+# pd2141_amb678zy01_s6e3hc3_wqhd_cmd; the UI density observed through
+# window metrics on the running phone is 480.
+width = 1080
+height = 2160
+density = 480
+# diagonal / corner_radius are NOT set: neither is measured; leaving the
+# schema default (0 / None) keeps Skyward from rounding corner arcs it has
+# no radius for.
+
+[haptics]
+# The actuator is the phone's linear resonance motor, behind qcom-haptics.
+# The driver is built into this phone's kernel (/sys/class/qcom-haptics
+# exists on the running phone and no module of that name is loaded), but it
+# makes NO force-feedback input device: /proc/bus/input/devices lists none
+# and no /dev/input node takes FF effects. It does keep one waveform and
+# plays it when handed its number — writing 14 to trigger drives the motor
+# at the driver's full 10000 mV on the flashed image (dmesg "qti_haptic_irq
+# effect14", "Set Vmax to 10000 mV"); every other number is accepted and
+# plays nothing, and the duration+activate pair was measured at 1270 mV
+# whatever its amplitude. So the click is that kept waveform and the
+# strength slider has nothing to scale.
+#
+# The slider's ends are the shares the schema's own test records for this
+# driver ("past three quarters the motor rattles"), not guesses.
+click = 14
+trigger = "/sys/class/qcom-haptics/trigger"
+resonance = "/sys/class/qcom-haptics/lra_frequency_hz"
+strength = { lightest = 0.25, strongest = 0.75 }
+
+[modules]
+# The phone ships its vendor modules on the vendor image: /vendor mounted
+# erofs, modules under /vendor/lib/modules (147 files, 5.4-gki), and the
+# kernel cmdline carries firmware_class.path=/vendor/etc/ . vendor_boot and
+# vendor_dlkm are listed for the usual GKI split, but are NOT confirmed to
+# hold modules on this phone (its vendor_boot was not readable).
+#
+# In the stock recovery ramdisk the modules sit at /vendor/lib/modules as an
+# archive tree, and the recovery mounts no vendor partition: source "vendor"
+# reads them there. The stock table carries no modules.dep, so the order of
+# this list is the load order, as it is in the stock init.
+sources = ["vendor", "vendor_boot", "vendor_dlkm"]
+# The stock recovery's own insmod order, from init.recovery.platform.rc
+# "on early-boot" and the charger rule. vchg_reserved_block.ko is named
+# there but is not in the ramdisk, so it is left out. qca_cld3_wlan.ko is
+# left out of this list as well: the WLAN is not brought up with the rest of
+# the drivers but on demand, from [wlan] below, which loads it when the WLAN
+# page first asks for it. It is by far the largest module in the ramdisk, so
+# the packer keeps it only on a phone whose config describes the WLAN.
+load = [
+    "vivo_mb",
+    "sensors_class",
+    "vivo_ts",
+    "vfcs-misc-core",
+    "vivo-fuel_summary",
+    "vivo-chg-cms",
+    "vivo-chg-fg-bq28z610",
+    "vivo-chg-mcu-hvdb",
+    "vivo-chg-mcu",
+    "vivo-chg-switch-bq25790",
+    "q6_pdr_dlkm",
+    "q6_notifier_dlkm",
+    "snd_event_dlkm",
+    "apr_dlkm",
+    "adsp_loader_dlkm",
+]
+
+# The firmware images of the phone's processors and radios live on the modem
+# partition, which the stock recovery's own table mounts at
+# /vendor/firmware_mnt. The kernel looks for what a driver asks by name in
+# the folder firmware_class.path names, which this phone's command line puts
+# at /vendor/etc/, and in its own defaults; what is not there it hands to
+# ueventd, which searches the image folder of the firmware partition. Without
+# that partition mounted the WLAN driver's board data never arrives, and the
+# chip comes up uncalibrated. The recovery mounts it as the phone's own table
+# does, and shows it at /firmware as well.
+[firmware]
+partition = "modem"
+
+# WLAN: the WCN6855 on the cnss2 platform driver, driven by qca_cld3_wlan
+# from the vendor tree. Once fs_ready is written, cnss2 powers the chip up,
+# reads its board data through the firmware loader and makes wlan0. The
+# driver also asks for its settings and its MAC address: the settings are the
+# vendor partition's own ini, which the stock recovery links into the
+# loader's folders, and the address lives in persist, which a phone that has
+# never had its WLAN up may not carry yet, so that one is optional. The
+# supplicant is the vendor tree's own wpa_supplicant, run on the recovery's
+# libraries first; whether a network reaches the internet is asked of the
+# page vivo's own system asks.
+#
+# The driver does not load on its own: the phone's own kernel build links it
+# against vivo_bsp_engine, a platform driver the stock recovery ramdisk does
+# not carry (it lives on the vendor partition, which a recovery never
+# mounts), and the kernel refuses a module whose symbols it cannot find.
+# The packer takes that one from the modules folder beside this file and puts
+# it in the ramdisk beside the driver, so the list is the load order.
+#
+# Measured on the flashed image: one insmod of qca_cld3_wlan makes the chip's
+# firmware start and wlan0/p2p0 appear, and fs_ready lets cnss2 finish its
+# cold-boot calibration. The vendor wpa_supplicant links against
+# /vendor/lib64/libssl.so, which needs EVP_aead_null_sha1_tls from its own
+# era's libcrypto; the Android 16 system libcrypto dropped that symbol, so
+# the system's own libssl/libcrypto must come first for it to start.
+[wlan]
+modules = ["vivo_bsp_engine", "qca_cld3_wlan"]
+writes = [{ path = "/sys/kernel/cnss/fs_ready", value = "1" }]
+firmware = [
+    { name = "wlan/qca_cld/wlan/WCNSS_qcom_cfg.ini", path = "/vendor/etc/wifi/WCNSS_qcom_cfg.ini" },
+    { name = "wlan/qca_cld/wlan/wlan_mac.bin", partition = "persist", path = "wlan/wlan_mac.bin", optional = true },
+]
+interface = "wlan0"
+supplicant = "/vendor/bin/wpa_supplicant"
+libraries = ["/system/lib64", "/vendor/lib64"]
+service = "android.hardware.wifi.supplicant.ISupplicant/default"
+probe = "http://wifi.vivo.com.cn/generate_204"
+
+[partitions]
+# Nothing the recovery mounts by itself. Both encrypted partitions are out
+# of reach without keymaster:
+#   /data     f2fs,  fileencryption=aes-256-xts:aes-256-cts:v2+
+#             inlinecrypt_optimized+wrappedkey_v0
+#             metadata_encryption=aes-256-xts:wrappedkey_v0,
+#             keydirectory=/metadata/vold/metadata_encryption, a dm-
+#             default-key table (/dev/block/dm-44) over userdata=/dev/
+#             block/sda20 (stock /vendor/etc/fstab.default).
+#   /metadata ext4 on /dev/block/sda7, mounted by first-stage init and
+#             holding the wrapped keys themselves.
+# Unlocking /data inside a recovery needs the keymaster@4.0/4.1 TA through
+# QSEE (QPUP), which is a work item of its own and not a config line.
+mounted = []
+
+[backup]
+# Baseband identity, resolved on the running phone: modemst1 -> sdf2,
+# modemst2 -> sdf3. Skyward takes partition names, so the names are used;
+# the block path form is spelled out in the comment for whoever extends
+# this to a raw-image backup.
+efs = ["modemst1", "modemst2"]
+# data_skipped is NOT set: the vendor secure-world folders of /data do not
+# exist in the config schema's vocabulary for this phone yet (needs the
+# vendor fstab + vold capability list of the installed system read).
+
+[wipe]
+logs = ["/data/vendor/logs", "/data/vendor/tombstones"]

@@ -1,0 +1,78 @@
+# File transfer: an MTP function beside adb. Skyward serves the function
+# itself; once it has written the descriptors it sets sys.usb.ffs.mtp.ready,
+# and with adbd ready too, init binds the two together.
+on fs && property:sys.usb.configfs=1
+    mkdir /config/usb_gadget/g1/functions/ffs.mtp
+    mkdir /dev/usb-ffs/mtp 0770 root root
+    mount functionfs mtp /dev/usb-ffs/mtp rmode=0770,fmode=0660,uid=0,gid=0
+
+# The recovery's own property files carry no sys.usb.config_disable, and a
+# rule whose only start of adbd waits for it never starts the daemon: "none"
+# has taken the adb function off by then, so the port stays unbound and the
+# computer sees nothing at all. adbd is started here as it is for adb alone.
+on property:sys.usb.config=mtp,adb
+    start adbd
+
+on property:sys.usb.config=mtp,adb && property:sys.usb.ffs.ready=1 && property:sys.usb.ffs.mtp.ready=1 && property:sys.usb.configfs=1
+    write /config/usb_gadget/g1/idProduct 0x4EE2
+    write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "mtp_adb"
+    symlink /config/usb_gadget/g1/functions/ffs.mtp /config/usb_gadget/g1/configs/b.1/f1
+    symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f2
+    write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+    setprop sys.usb.state ${sys.usb.config}
+
+# The stock rules take the first function off; this takes the second.
+on property:sys.usb.config=none && property:sys.usb.configfs=1
+    rm /config/usb_gadget/g1/configs/b.1/f2
+
+# The stock rules read sys.usb.config before the property files are read, so
+# a recovery's init never learns the controller's name and every rule that
+# binds a configuration writes an empty name to UDC - the port stays unbound
+# and the computer sees nothing. The controller is fixed in this phone's
+# kernel, so the name is set here before adbd starts.
+on early-init
+    setprop sys.usb.controller a600000.dwc3
+
+# vold's recovery path decrypts the metadata encryption of /data only when
+# both of these say the phone's data is file-based encrypted: its
+# recoveryDecrypt reads them at its first line, and with either unset it logs
+# "FBE is not enabled, skip <recoveryDecrypt>" and leaves /data closed. A
+# stock recovery's own program sets them from its fstab's fileencryption
+# option (through libfs_mgr) before it asks for the services; Skyward's
+# program takes that program's place and does not, so the recovery's init
+# names them here, before vold starts. They are read-only properties, so they
+# have to be right the first time.
+on early-init
+    setprop ro.crypto.type file
+    setprop ro.crypto.state encrypted
+
+# vold's first start of the boot decrypts the metadata encryption of /data
+# and installs the device keys, then declines the owner's own storage with
+# "can not do CE_decrypt dur to upgrade keyblob". Started once more in the
+# same boot, with the key blobs settled, it unlocks that storage with the
+# default password (this phone has no screen lock) and logs "DE_decrypt
+# success & CE_decrypt success". It sets recovery.fbe_inituser0 to 1 just
+# before that decision - everything the restart must not interrupt is done
+# by then - so that property is where the second start is asked for. The
+# guard stops the second start from asking for a third.
+on early-init
+    setprop sys.skyward.vold_restarted 0
+
+on property:recovery.fbe_inituser0=1 && property:sys.skyward.vold_restarted=0
+    setprop sys.skyward.vold_restarted 1
+    # The recovery's own program would bind this when it mounted /data itself
+    # (skyward_crypto::data::show_owner_storage); here vold mounted /data, so
+    # /sdcard stays the empty directory init made and MTP, screenshots and
+    # logs have nothing to show. The bind needs only the directory's name
+    # (the device key is in), not the owner's key: names inside decrypt as
+    # the key arrives on the second vold start below.
+    mount none /data/media/0 /sdcard bind
+    stop vold
+    start vold
+
+# The stock platform rc defines KeyMaster, Gatekeeper, keystore2 and vold.
+# Start that group after early-boot has brought up qseecomd and device drivers.
+on boot
+    setprop recovery.fastboot_mode 0
+    setprop recovery.service 1
+

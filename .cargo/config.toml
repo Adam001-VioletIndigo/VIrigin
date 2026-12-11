@@ -1,0 +1,2 @@
+[patch.crates-io]
+ring = { path = "third_party/vendor/ring" }
