@@ -191,6 +191,14 @@ pub struct State {
     pub skyward_check: SkywardCheck,
     /// Updating Skyward, or how that last ended.
     pub skyward_job: Option<SkywardJob>,
+    /// KernelSU modules, as the runtime read them from /data/adb/modules.
+    /// (VIrigin)
+    pub modules: Option<Result<Vec<Module>, String>>,
+    /// A module whose removal was asked for; a swipe confirms it. (VIrigin)
+    pub module_delete: Option<usize>,
+    /// KernelSU's persistent safe-mode flag, as the runtime read it.
+    /// (VIrigin)
+    pub safe_mode: bool,
     /// How fast data went over the network joined in the last second.
     pub traffic: Traffic,
     pub browser: Browser,
@@ -281,6 +289,9 @@ impl Default for State {
             download: None,
             skyward_check: SkywardCheck::Idle,
             skyward_job: None,
+            modules: None,
+            module_delete: None,
+            safe_mode: false,
             traffic: Traffic::default(),
             browser: Browser::default(),
         }

@@ -96,6 +96,8 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::TimeZones(region) => time_zones(cx, region),
         Screen::Logs => logs(cx),
         Screen::Update => update(cx),
+        Screen::Modules => modules(cx),
+        Screen::Module(index) => module(cx, index),
         Screen::SkywardUpdate => skyward_update(cx),
         Screen::License => license(cx),
         Screen::FontLicense => font_license(cx),
@@ -133,7 +135,7 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
         Confirm::Restore => (confirm::RESTORE, true),
         Confirm::Slot => (confirm::SWITCH, true),
         Confirm::FactoryReset => (confirm::FACTORY_RESET, true),
-        Confirm::DeleteEntry | Confirm::DeleteBackup => (confirm::DELETE, true),
+        Confirm::DeleteEntry | Confirm::DeleteBackup | Confirm::DeleteModule(_) => (confirm::DELETE, true),
         Confirm::Install => (confirm::INSTALL, false),
         Confirm::InstallWipe => (confirm::INSTALL_AND_WIPE, true),
         Confirm::RunScript => (confirm::INSTALL, true),
@@ -142,6 +144,7 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
         Confirm::SwitchSystem => (confirm::SWITCH_AND_REBOOT, false),
         Confirm::RemoveSystem => (confirm::REMOVE, true),
         Confirm::InstallSystem => (confirm::INSTALL, false),
+        Confirm::EnterSafeMode => (confirm::REBOOT, true),
     };
     (s.lang.pick(label), danger)
 }
@@ -2521,6 +2524,10 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Row::new(l.pick(texts::page::RELABEL)).icon(PURPLE, Icon::Shield),
         Row::new(l.pick(texts::page::FILESYSTEMS)).icon(RED, Icon::Mount),
         Row::new(l.pick(texts::page::LOGS)).icon(ORANGE, Icon::Log),
+        // KernelSU-style module management and vivo's own firmware page
+        // live under Advanced. (VIrigin)
+        Row::new(l.pick(texts::page::MODULES)).icon(PURPLE, Icon::Install),
+        Row::new(l.pick(texts::page::OFFICIAL_FIRMWARE)).icon(BLUE, Icon::Globe),
         Row::new(l.pick(texts::page::UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
     ]);
     let out = hits(&tools.rows, &[
@@ -2529,9 +2536,109 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Action::Open(Screen::Relabel),
         Action::Open(Screen::Filesystems),
         Action::Open(Screen::Logs),
+        Action::Open(Screen::Modules),
+        Action::OpenOfficialFirmware,
         Action::Open(Screen::Update),
     ]);
     Frame::new(t, c, out, l.pick(texts::page::ADVANCED), top)
+}
+
+/// KernelSU-style module manager. The switch is safe mode: on the next
+/// Android boot KernelSU skips its scripts and disables every module.
+/// (VIrigin)
+pub fn modules(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = t.m.content_top;
+    let y = widgets::section_first(&mut c, t, f, top, l.pick(texts::module::SAFE_MODE));
+    let safe = widgets::list(&mut c, t, f, y, &[
+        Row::new(l.pick(texts::module::SAFE_MODE)).icon(PURPLE, Icon::Shield).trail(Trail::Switch(s.safe_mode)),
+    ]);
+    out.extend(hits(&safe.rows, &[Action::SetSafeMode(!s.safe_mode)]));
+    let reboot = widgets::button(&mut c, t, f, safe.bottom + t.m.card_gap, l.pick(texts::module::REBOOT_SAFE));
+    out.push(Hit { rect: reboot, action: Action::Confirm(Confirm::EnterSafeMode) });
+    let mut y = widgets::footnote(&mut c, t, f, reboot.y + reboot.h + t.m.card_gap, l.pick(texts::module::SAFE_MODE_NOTE));
+    y = widgets::section(&mut c, t, f, y + t.m.card_gap, l.pick(texts::module::TITLE));
+    match &s.modules {
+        None => {
+            y = widgets::footnote(&mut c, t, f, y, l.pick(texts::module::OPEN_FIRST));
+        }
+        Some(Err(_)) => {
+            y = widgets::footnote(&mut c, t, f, y, l.pick(texts::module::FAILED));
+        }
+        Some(Ok(list)) => {
+            if list.is_empty() {
+                y = widgets::footnote(&mut c, t, f, y, l.pick(texts::module::EMPTY));
+            } else {
+                y = widgets::footnote(&mut c, t, f, y, &texts::module::count(l, list.len() as u64));
+                let rows: Vec<Row> = list.iter().map(|m| {
+                    let status = if m.removed {
+                        texts::module::REMOVING
+                    } else if m.enabled {
+                        texts::module::ENABLED
+                    } else {
+                        texts::module::DISABLED
+                    };
+                    let subtitle = if m.version.is_empty() { &m.id } else { &m.version };
+                    Row::new(m.name()).subtitle(subtitle).icon(PURPLE, Icon::Install).trail(Trail::Value(l.pick(status)))
+                }).collect();
+                let block = widgets::list(&mut c, t, f, y + t.m.card_gap, &rows);
+                out.extend(block.rows.iter().enumerate().map(|(i, rect)| Hit { rect: *rect, action: Action::OpenModule(i) }));
+                y = block.bottom;
+            }
+        }
+    }
+    Frame::new(t, fit(c, t, y), out, l.pick(texts::page::MODULES), top)
+}
+
+/// One module, and the three things KernelSU lets a recovery do to it.
+/// (VIrigin)
+pub fn module(cx: &Ctx, index: usize) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = t.m.content_top;
+    let Some(Ok(list)) = &s.modules else {
+        let y = widgets::footnote(&mut c, t, f, top, l.pick(texts::module::FAILED));
+        return Frame::new(t, fit(c, t, y), out, l.pick(texts::page::MODULES), top);
+    };
+    let Some(m) = list.get(index) else {
+        let y = widgets::footnote(&mut c, t, f, top, l.pick(texts::module::FAILED));
+        return Frame::new(t, fit(c, t, y), out, l.pick(texts::page::MODULES), top);
+    };
+    let module_name = m.name().to_string();
+    let version = m.version.clone();
+    let (enabled, removed, id) = (m.enabled, m.removed, m.id.clone());
+    let rows = if removed {
+        vec![
+            Row::new(l.pick(texts::module::UNDO)).icon(PURPLE, Icon::Shield),
+            Row::new(l.pick(texts::module::SAFE_MODE)).icon(SLATE, Icon::Shield).trail(Trail::Value(l.pick(if s.safe_mode { texts::module::SAFE_MODE_ON } else { texts::module::SAFE_MODE_OFF }))),
+        ]
+    } else {
+        vec![
+            Row::new(l.pick(if enabled { texts::module::DISABLE } else { texts::module::ENABLE })).icon(PURPLE, Icon::Shield),
+            Row::new(l.pick(texts::module::UNINSTALL)).icon(RED, Icon::Wipe),
+            Row::new(l.pick(texts::module::SAFE_MODE)).icon(SLATE, Icon::Shield).trail(Trail::Value(l.pick(if s.safe_mode { texts::module::SAFE_MODE_ON } else { texts::module::SAFE_MODE_OFF }))),
+        ]
+    };
+    let block = widgets::list(&mut c, t, f, top, &rows);
+    let actions = if removed {
+        vec![Action::UndoModuleDelete(index), Action::Confirm(Confirm::EnterSafeMode)]
+    } else {
+        vec![Action::ToggleModule(index), Action::AskDeleteModule(index), Action::Confirm(Confirm::EnterSafeMode)]
+    };
+    out.extend(hits(&block.rows, &actions));
+    let mut y = widgets::footnote(&mut c, t, f, block.bottom + t.m.card_gap, &module_name);
+    y = widgets::footnote(&mut c, t, f, y, &version);
+    y = widgets::footnote(&mut c, t, f, y, &id);
+    if s.asking_delete && s.module_delete == Some(index) {
+        let (label, danger) = confirm_label(Confirm::DeleteModule(index), s);
+        let track = widgets::confirm(&mut c, t, f, y + t.m.card_gap, label, danger, s.confirm);
+        out.push(Hit { rect: track, action: Action::Confirm(Confirm::DeleteModule(index)) });
+        y = track.y + track.h;
+    }
+    Frame::new(t, fit(c, t, y), out, l.pick(texts::page::MODULES), top)
 }
 
 /// Giving the data partition's files the SELinux labels the installed

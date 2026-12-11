@@ -46,6 +46,7 @@ mod input;
 mod install;
 mod keys;
 mod manager;
+mod modules;
 mod mount;
 mod nav;
 mod power;
@@ -72,6 +73,7 @@ pub use filesystem::*;
 pub use frame::*;
 pub use install::*;
 pub use manager::*;
+pub use modules::*;
 pub use mount::*;
 pub use prefs::*;
 pub use reboot::*;
@@ -153,6 +155,10 @@ pub enum Screen {
     /// Skyward's newest release, and updating to it: its build for the
     /// phone downloaded and written into the recovery partitions.
     SkywardUpdate,
+    /// KernelSU-style modules kept in /data/adb/modules. (VIrigin)
+    Modules,
+    /// One module, with its enable, disable and uninstall controls. (VIrigin)
+    Module(usize),
     /// Skyward's own licence.
     License,
     /// The interface typeface and the terms it is used under.
@@ -236,6 +242,10 @@ pub enum Confirm {
     RemoveSystem,
     /// Install the system the installer holds with the room chosen.
     InstallSystem,
+    /// Mark a module for removal at the next boot. (VIrigin)
+    DeleteModule(usize),
+    /// Reboot into Android with KernelSU's modules disabled. (VIrigin)
+    EnterSafeMode,
 }
 
 /// What a control does when touched.
@@ -398,6 +408,24 @@ pub enum Action {
     UpdateSkyward,
     /// Stop downloading the build.
     StopSkywardUpdate,
+    /// Open one of the modules read from /data/adb/modules. (VIrigin)
+    OpenModule(usize),
+    /// Enable or disable the module at this place in the list. (VIrigin)
+    ToggleModule(usize),
+    /// Ask for a module to be removed at the next boot. (VIrigin)
+    AskDeleteModule(usize),
+    /// Take back a module's removal mark. (VIrigin)
+    UndoModuleDelete(usize),
+    /// Open vivo's own firmware page, where the official full package can
+    /// be downloaded. (VIrigin)
+    OpenOfficialFirmware,
+    /// Reboot into the system with KernelSU's modules disabled. (VIrigin)
+    EnterSafeMode,
+    /// Reload KernelSU's persistent safe-mode flag, so the switch can be
+    /// turned off again. (VIrigin)
+    ReadSafeMode,
+    /// Turn KernelSU's persistent safe-mode flag on or off. (VIrigin)
+    SetSafeMode(bool),
     /// A control whose work is not wired up yet; touching it says so.
     Unavailable(&'static str),
     /// Open the address the browser page shows, to type another.
@@ -613,6 +641,20 @@ pub enum Effect {
     /// [`App::skyward_ended`].
     UpdateSkyward(Build),
     StopSkywardUpdate,
+    /// Read /data/adb/modules, telling what is there with
+    /// [`App::modules_read`]. (VIrigin)
+    ReadModules,
+    /// Write or remove a module's `disable` marker. (VIrigin)
+    SetModule { id: String, enabled: bool },
+    /// Write or remove a module's `remove` marker. (VIrigin)
+    MarkModuleRemoved { id: String, remove: bool },
+    /// Set KernelSU's persistent safe-mode property and restart Android.
+    /// (VIrigin)
+    EnterSafeMode,
+    /// Read KernelSU's persistent safe-mode property. (VIrigin)
+    ReadSafeMode,
+    /// Set KernelSU's persistent safe-mode property. (VIrigin)
+    SetSafeMode(bool),
     /// Merge the update that waits in the slot the phone runs from,
     /// telling how it goes with [`App::set_update`].
     Merge,

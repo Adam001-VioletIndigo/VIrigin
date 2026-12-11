@@ -613,6 +613,63 @@ impl App {
                     return vec![Effect::StopSkywardUpdate];
                 }
             }
+            // KernelSU's module markers live in /data, which has to be
+            // opened before anything there can be changed. (VIrigin)
+            Action::ToggleModule(index) => {
+                if !self.state.data.storage_open() {
+                    self.open(Screen::Decrypt);
+                    return self.arrive_at(Screen::Decrypt);
+                }
+                if let Some(m) = self.module(index) {
+                    let (id, enabled) = (m.id.clone(), !m.enabled);
+                    self.state.modules.as_mut().and_then(|r| r.as_mut().ok()).and_then(|v| v.get_mut(index)).expect("the module was just read").enabled = enabled;
+                    self.refresh();
+                    return vec![Effect::SetModule { id, enabled }];
+                }
+            }
+            Action::AskDeleteModule(index) => {
+                if self.module(index).is_some() {
+                    self.state.module_delete = Some(index);
+                    self.state.asking_delete = true;
+                    self.refresh();
+                }
+            }
+            Action::UndoModuleDelete(index) => {
+                if !self.state.data.storage_open() {
+                    self.open(Screen::Decrypt);
+                    return self.arrive_at(Screen::Decrypt);
+                }
+                if let Some(m) = self.module(index) {
+                    let id = m.id.clone();
+                    self.state.modules.as_mut().and_then(|r| r.as_mut().ok()).and_then(|v| v.get_mut(index)).expect("the module was just read").removed = false;
+                    self.refresh();
+                    return vec![Effect::MarkModuleRemoved { id, remove: false }];
+                }
+            }
+            Action::OpenModule(index) => {
+                self.open(Screen::Module(index));
+                return self.arrive_at(Screen::Module(index));
+            }
+            Action::OpenOfficialFirmware => {
+                if !self.state.online() {
+                    self.open(Screen::Wlan);
+                    return self.arrive_at(Screen::Wlan);
+                }
+                // The official full package has to come from vivo's own
+                // site. The recovery's small browser shows the page and
+                // its links; the zip is then installed from Install.
+                // (VIrigin)
+                let url = self.state.browser.go("https://www.vivo.com.cn/upgrade/index");
+                self.open(Screen::Browser);
+                return vec![Effect::FetchPage { url }];
+            }
+            Action::EnterSafeMode => return vec![Effect::EnterSafeMode],
+            Action::ReadSafeMode => return vec![Effect::ReadSafeMode],
+            Action::SetSafeMode(on) => {
+                self.state.safe_mode = on;
+                self.refresh();
+                return vec![Effect::SetSafeMode(on)];
+            }
             Action::Unavailable(text) => self.say(text, now),
         }
         Vec::new()
@@ -894,6 +951,17 @@ impl App {
                     self.refresh();
                 }
             }
+            Confirm::DeleteModule(index) => {
+                if self.module(index).is_some() {
+                    let id = self.module(index).expect("the module is still listed").id.clone();
+                    self.state.modules.as_mut().and_then(|r| r.as_mut().ok()).and_then(|v| v.get_mut(index)).expect("the module was just read").removed = true;
+                    self.state.asking_delete = false;
+                    self.state.module_delete = None;
+                    self.refresh();
+                    fx.push(Effect::MarkModuleRemoved { id, remove: true });
+                }
+            }
+            Confirm::EnterSafeMode => fx.push(Effect::EnterSafeMode),
         }
         fx
     }

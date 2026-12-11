@@ -38,7 +38,7 @@ use skyward_sys::uevent;
 use skyward_systems::Who;
 use skyward_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, DownloadEnd, Effect, EraseStop, FileKind, FileOp,
-    FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place,
+    FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, Module, MountFailure, Part, PartKind, PartStop, Place,
     RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
     INSTALL_UNFINISHED, USB_DRIVE,
 };
@@ -1211,6 +1211,91 @@ fn installed(cfg: &DeviceConfig, info: &skyward_info::DeviceInfo) -> Result<Inst
         android: prop("ro.build.version.release")?,
         unlocked: skyward_block::boot_param("androidboot.flash.locked")?.as_deref() == Some("0"),
     })
+}
+
+/// Where KernelSU keeps its modules and their marker files. (VIrigin)
+const ADB_MODULES: &str = "/data/adb/modules";
+
+/// The property KernelSU reads at boot to know it should skip scripts and
+/// disable every module. (VIrigin)
+const SAFE_MODE_PROP: &str = "persist.sys.safemode";
+
+/// A module's own folder, named after the id KernelSU knows. A bare name
+/// keeps a malformed `module.prop` or a crafted id from writing outside
+/// the modules folder. (VIrigin)
+fn module_dir(id: &str) -> Result<PathBuf> {
+    ensure!(!id.is_empty() && id != "." && id != ".." && !id.contains('/') && !id.contains('\\'), "not a module id: {id:?}");
+    Ok(Path::new(ADB_MODULES).join(id))
+}
+
+/// One value from a module's `module.prop`. (VIrigin)
+fn module_prop(dir: &Path, key: &str) -> String {
+    let Ok(text) = fs::read_to_string(dir.join("module.prop")) else { return String::new() };
+    for line in text.lines() {
+        if let Some((name, value)) = line.split_once('=')
+            && name.trim() == key
+        {
+            return value.trim().to_string();
+        }
+    }
+    String::new()
+}
+
+/// The modules KernelSU will see on the next Android boot. (VIrigin)
+fn read_modules() -> Result<Vec<Module>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(ADB_MODULES).with_context(|| format!("read {ADB_MODULES}"))? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let dir = entry.path();
+        let id = entry.file_name().to_string_lossy().into_owned();
+        found.push(Module {
+            id: id.clone(),
+            title: module_prop(&dir, "name"),
+            version: module_prop(&dir, "version"),
+            enabled: !dir.join("disable").exists(),
+            removed: dir.join("remove").exists(),
+        });
+    }
+    found.sort_by(|a, b| a.name().to_lowercase().cmp(&b.name().to_lowercase()));
+    Ok(found)
+}
+
+/// Put or take away the marker KernelSU reads to skip a module. (VIrigin)
+fn set_module_enabled(id: &str, enabled: bool) -> Result<()> {
+    let marker = module_dir(id)?.join("disable");
+    if enabled {
+        match fs::remove_file(&marker) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e).with_context(|| format!("remove {}", marker.display())),
+        }
+    } else {
+        fs::File::create(&marker).with_context(|| format!("create {}", marker.display()))?;
+        Ok(())
+    }
+}
+
+/// Put or take away KernelSU's next-boot removal mark. (VIrigin)
+fn mark_module_removed(id: &str, remove: bool) -> Result<()> {
+    let marker = module_dir(id)?.join("remove");
+    if remove {
+        fs::File::create(&marker).with_context(|| format!("create {}", marker.display()))?;
+        Ok(())
+    } else {
+        match fs::remove_file(&marker) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e).with_context(|| format!("remove {}", marker.display())),
+        }
+    }
+}
+
+/// Whether KernelSU will skip its scripts and disable all modules. (VIrigin)
+fn safe_mode() -> bool {
+    skyward_sys::prop(SAFE_MODE_PROP).as_deref() == Some("1")
 }
 
 /// Where `release`'s full package is downloaded to.
@@ -2908,6 +2993,33 @@ impl Pages<'_> {
                 self.skyward_updater = Some(updates::Worker::start(task, self.servers.clone())?);
             }
             Effect::StopSkywardUpdate => self.skyward_updater.as_ref().context("Skyward is not being updated")?.stop(),
+            // KernelSU's modules and safe mode. Their marker files live in
+            // the data partition, so a locked one simply says why. (VIrigin)
+            Effect::ReadModules => {
+                let found = read_modules().map_err(|e| format!("{e:#}"));
+                self.app.modules_read(found);
+            }
+            Effect::SetModule { id, enabled } => {
+                if let Err(e) = set_module_enabled(&id, enabled) {
+                    self.app.report(&format!("{e:#}"), now);
+                }
+            }
+            Effect::MarkModuleRemoved { id, remove } => {
+                if let Err(e) = mark_module_removed(&id, remove) {
+                    self.app.report(&format!("{e:#}"), now);
+                }
+            }
+            Effect::ReadSafeMode => self.app.safe_mode_read(safe_mode()),
+            Effect::SetSafeMode(on) => {
+                let value = if on { "1" } else { "0" };
+                if let Err(e) = skyward_sys::set_prop(SAFE_MODE_PROP, value) {
+                    self.app.report(&format!("{e:#}"), now);
+                }
+            }
+            Effect::EnterSafeMode => match skyward_sys::set_prop(SAFE_MODE_PROP, "1") {
+                Ok(()) => power(Target::System)?,
+                Err(e) => self.app.report(&format!("{e:#}"), now),
+            },
             // Logs that cannot be saved are the page's to report;
             // the recovery carries on.
             Effect::ExportLogs { recovery, kernel, storage } => {

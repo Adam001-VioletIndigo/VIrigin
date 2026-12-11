@@ -174,6 +174,7 @@ impl App {
                 self.state.file = None;
                 self.state.asking_delete = false;
             }
+            Screen::Modules | Screen::Module(_) => self.state.module_delete = None,
             // Changes not saved are given up only by going back again while
             // the warning shows.
             Screen::Editor => {
@@ -361,6 +362,8 @@ impl App {
                 self.state.skyward_check = SkywardCheck::Asking;
                 vec![Effect::CheckSkyward]
             }
+            Screen::Modules => vec![Effect::ReadModules, Effect::ReadSafeMode],
+            Screen::Module(_) => vec![Effect::ReadModules],
             Screen::Wlan if self.state.wlan.as_ref().is_some_and(|w| w.power == Power::On) => vec![Effect::ScanWlan],
             // The address typed starts on the letters, as every field does.
             Screen::BrowserAddress => {

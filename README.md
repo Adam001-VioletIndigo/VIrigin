@@ -34,7 +34,14 @@ own. What is on the menu:
   partition its file is named after, so `modem.img` goes to modem. Sparse images
   are expanded as they are written. While a system update waits to be merged,
   super and the logical partitions in it are not touched.
-- **Online updates.** The system and Skyward itself, from the phone.
+- **Online updates.** The system and Skyward itself, from the phone. Under
+  Advanced, Official firmware opens vivo's own firmware page; download the
+  full package there and install it from Install. Automatic official OTA
+  lookup and install is not wired up yet.
+- **System modules.** Advanced → System modules reads `/data/adb/modules` and
+  lists KernelSU-style modules, with enable, disable, uninstall-on-reboot and
+  undo controls. Safe mode makes KernelSU disable every module and skip its
+  scripts on the next Android boot.
 - **Backup and restore.** The system, apps, photos and the IMEI.
 - **File manager and terminal.** The phone's files, and a root shell, on the
   phone.

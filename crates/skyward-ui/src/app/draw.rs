@@ -819,6 +819,8 @@ mod tests {
             Screen::TimeZones(Region::Asia),
             Screen::Logs,
             Screen::Update,
+            Screen::Modules,
+            Screen::Module(0),
             Screen::SkywardUpdate,
             Screen::License,
             Screen::FontLicense,
