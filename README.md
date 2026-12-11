@@ -4,45 +4,123 @@ English | [简体中文](README.zh-CN.md)
 
 <img src="crates/skyward-ui/resources/images/Main_About.png" alt="The About phone page's hero: the VIrigin wordmark over a blue sky" width="100%">
 
-The picture above is the hero of the recovery's **About phone** page. **The
-character shown in the background of that artwork is © Adam001.** Using it, or
-modifying it, needs his permission: it is not public material, and neither the
-licence below nor anything else in this repository grants a right to it.
+The picture above is the hero of the **About phone** page. **The character in the
+background of that artwork is © Adam001.** Using it, or changing it, needs his
+permission. It is not public material, and neither the licence below nor
+anything else in this repository grants a right to it.
 
-Skyward is a recovery written in Rust, from scratch. This branch carries the
-port to the **vivo PD2141** (iQOO 8 Pro, model V2141A), with the **VIrigin**
-interface: vivo Sans, the iQOO wordmark, a light and a dark theme, and an About
-page that names the phone it runs on.
+Skyward is a recovery written in Rust, from scratch. This branch is the port to
+the **vivo PD2141** (iQOO 8 Pro, model V2141A), with the **VIrigin** interface:
+vivo Sans, the iQOO wordmark, a light and a dark theme, and an About page that
+names the phone it runs on.
 
-## What it does on this phone
+## What Skyward does
 
-- It starts from the recovery partition and draws its pages on the panel; touch
-  and both buttons (power, volume up) work the pages.
+The pages, the drivers they talk to and the packages they write are Skyward's
+own. What is on the menu:
+
+- **Dual boot.** A second system on the same phone, packaged and started from
+  Skyward. Switching between the two rewrites two partitions and leaves the rest
+  alone.
+- **Decryption.** `/data` opens with the screen lock, on phones whose keymaster
+  Skyward can reach.
+- **Installing.** Install scripts get `7za`, `zstd`, an `unzip` whose `-p`
+  streams the image as it reads it, `avbctl` to turn off verified boot's checks,
+  and `resetprop` to read and set properties. A partition image is routed by
+  what it holds: boot, init_boot, vendor_boot, recovery, dtbo, vbmeta and a
+  whole super each go to their own partition; an erofs, ext4 or f2fs image goes
+  to any logical partition in super, first made as large as the image, the way
+  fastbootd makes it; an image that says nothing about itself goes to the
+  partition its file is named after, so `modem.img` goes to modem. Sparse images
+  are expanded as they are written. While a system update waits to be merged,
+  super and the logical partitions in it are not touched.
+- **Online updates.** The system and Skyward itself, from the phone.
+- **Backup and restore.** The system, apps, photos and the IMEI.
+- **File manager and terminal.** The phone's files, and a root shell, on the
+  phone.
+- **Connecting a computer.** Files and partitions over USB.
+- **Wiping data.** Every choice says what it wipes before it wipes it.
+- **Replacing the stock recovery.** Skyward answers the requests a system makes
+  of a recovery, so the stock one can be flashed back and forth.
+- **Search.** A few letters find a page.
+- **Advanced.** The tools to reach for when something breaks.
+- **About phone.** Battery health and charge cycles among the readings.
+- Reboot to system, recovery, fastboot, bootloader or EDL, and switch slots.
+- Light and dark themes.
+- 15 languages: 简体中文, 繁體中文, English, Türkçe, Русский, Українська, Español,
+  Português (Brasil), Bahasa Indonesia, Tiếng Việt, Deutsch, Français, Italiano,
+  Polski and 日本語. Skyward starts in the system's language where it speaks it,
+  and in English otherwise.
+- Skyward starts on a phone with no system installed.
+
+## On this phone
+
+Working, checked on the unit:
+
+- It starts from the recovery partition and draws its pages on the panel. Touch
+  and both buttons, power and volume up, work the pages.
 - A dark panel lights on a touch or on any button, and a panel nothing has
-  touched stays lit, so a phone left in recovery does not look stopped.
-- `/data` decrypts and mounts at cold boot, `/sdcard` is the owner's storage,
-  and the battery, charging and storage readings come from the phone's own
-  drivers.
+  touched stays lit.
+- `/data` decrypts and mounts at cold boot, `/sdcard` is the owner's storage, and
+  the battery, charging and storage readings come from the phone's own drivers.
 - The Wi-Fi driver, its firmware and the vendor supplicant start, and the WLAN
-  page is the client that can talk to it.
+  page is the client that talks to it.
 - The vibration motor plays its one kept waveform for a click.
 
-## What it does not do yet
+Not there yet:
 
-- **The screen lock cannot be entered.** `keymaster@4.0/4.1` registers no
-  service in recovery, so `/data` opens only where vold can install the device
-  and user keys without a password, as on a phone with no screen lock.
+- **The screen lock cannot be entered.** `keymaster@4.0/4.1` registers no service
+  in recovery, so `/data` opens only where vold can install the device and user
+  keys without a password, as on a phone with no screen lock.
 - Clearing the cache, MTP, package install, sideload and the browser are
   unverified on this model.
 - Fastbootd is reachable from the menu only.
 
 What was checked, and how, is in [docs/pd2141.md](docs/pd2141.md).
 
-## Building
+## Which About picture is built in
 
-The About page's artwork is chosen when the interface is built: a build told the
-phone it is for a PD2141 packs the per-model image, and a build that is not told
-packs the default one. `SKYWARD_MODEL` is what tells it.
+The hero is picked when the interface is compiled, not when the page is drawn.
+`crates/skyward-ui/build.rs` copies the chosen PNG to `$OUT_DIR/about-hero.png`
+and `pages.rs` embeds that file with `include_bytes!`. Two builds of the same
+source can carry two different pictures, and the binary tells you which one it
+has.
+
+The default is `crates/skyward-ui/resources/images/Main_About.png`. Two
+environment variables change it:
+
+| Variable | What it does |
+| --- | --- |
+| `SKYWARD_ABOUT_IMAGE` | Names the picture outright, absolute or relative to `crates/skyward-ui/`. It wins over everything else, and a missing file or a PNG that is not 8-bit RGB/RGBA fails the build instead of falling back to the default. |
+| `SKYWARD_ABOUT_ASSET_DIR` | Another place to look for the per-model picture, absolute or relative to `resources/images/`. Only read by a build that is for a PD2141. |
+
+A build counts as a PD2141 build when `SKYWARD_MODEL`, `SKYWARD_DEVICE`,
+`SKYWARD_TARGET`, `PRODUCT`, `DEVICE` or `TARGET_PRODUCT` names one: `pd2141`,
+`pd2141a`, `2141`, `v2141a` or `iqoo8pro`, in any case and with any punctuation
+around it. Such a build takes `resources/images/models/PD2141/2141_About.png`
+when that file is there and is a valid PNG, and uses `Main_About.png` when it is
+not, without an error. `SKYWARD_MODEL=PD2141` is what this port sets.
+
+So this branch's own picture for this phone:
+
+```sh
+SKYWARD_MODEL=PD2141 cargo ndk -t arm64-v8a --platform 30 build --release \
+  -p skyward -p skyward-pack --features skyward/vi
+```
+
+and somebody else's picture, on any phone:
+
+```sh
+SKYWARD_ABOUT_IMAGE=~/my-hero.png cargo ndk -t arm64-v8a --platform 30 build \
+  --release -p skyward -p skyward-pack --features skyward/vi
+```
+
+Any 8-bit RGB or RGBA PNG will do. It is scaled to the hero card, so it does not
+have to be a particular size. The picture is drawn by the VIrigin interface,
+which is the `vi` feature; a build without it still embeds a hero but never shows
+one.
+
+## Building
 
 ```sh
 export SKYWARD_MODEL=PD2141

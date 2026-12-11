@@ -5,36 +5,100 @@
 <img src="crates/skyward-ui/resources/images/Main_About.png" alt="关于本机页面的主图：蓝色天空上的 VIrigin 字标" width="100%">
 
 上图是 recovery「关于本机」页面的主图。**图中背景里的角色形象版权归 Adam001 所有。**
-使用或修改该形象需征得本人同意：它不属于公开范畴，下方的许可证以及本仓库的其他任何内容
+使用或修改该形象需征得本人同意。它不属于公开范畴，下方的许可证以及本仓库的其他任何内容
 都不构成对该形象的授权。
 
-Skyward 是使用 Rust 从零编写的 recovery。本分支是 **vivo PD2141**（iQOO 8 Pro，
-型号 V2141A）的移植，并带有 **VIrigin** 界面：vivo Sans 字体、iQOO 字标、明暗两套
-主题，以及一个会写明所运行机型的「关于本机」页面。
+Skyward 是使用 Rust 从零编写的 recovery。本分支是 **vivo PD2141**（iQOO 8 Pro，型号
+V2141A）的移植，并带有 **VIrigin** 界面：vivo Sans 字体、iQOO 字标、明暗两套主题，以及
+一个会说出自己跑在哪台机上的「关于本机」页。
 
-## 在这台手机上能做什么
+## Skyward 能做什么
 
-- 从 recovery 分区启动，把页面画在屏幕上；触摸和两个实体键（电源、音量上）都能操作。
-- 息屏后触摸或任意按键都能点亮；没被碰过的屏幕不会自己熄灭，放在一边的手机不会看起来
-  像卡死了。
-- 冷启动时 `/data` 解密并挂载，`/sdcard` 就是机主自己的存储；电量、充电、存储读数都来自
-  手机自己的驱动。
-- Wi-Fi 驱动、固件和厂商 supplicant 都能起来，WLAN 页面是能跟它通信的那个客户端。
-- 振动马达会播放它保留的那一段波形，作为点击反馈。
+页面、页面驱动的那些设备节点、它写下去的安装包，都是 Skyward 自己写的。菜单上有这些：
 
-## 还做不到的
+- **双系统。** 同一台手机上装第二套系统，从 Skyward 打包并启动。两套之间切换只重写两个
+  分区，其余不动。
+- **解密。** 用锁屏密码解开 `/data`，前提是这台机的 keymaster 能被 Skyward 接上。
+- **安装。** 安装脚本可以用 `7za`、`zstd`、一个 `-p` 边读边吐的 `unzip`、关掉校验启动的
+  `avbctl`，以及读写属性的 `resetprop`。分区镜像按内容判断去处：boot、init_boot、
+  vendor_boot、recovery、dtbo、vbmeta 和整个 super 各归各的分区；erofs、ext4、f2fs 的
+  镜像写进当前槽 super 里的任意逻辑分区，写之前先按镜像大小扩容，和 fastbootd 的做法
+  一样；自己什么都不说的镜像，按文件名找分区，所以 `modem.img` 进 modem。sparse 格式
+  边展开边写。有系统更新等着合并时，super 和它里面的逻辑分区不会被碰。
+- **在线更新。** 系统本身和 Skyward 自己，都在手机上更新。
+- **备份与恢复。** 系统、应用、照片和 IMEI。
+- **文件管理与终端。** 手机上的文件，手机上的 root shell。
+- **连接电脑。** 走 USB 传文件、刷分区。
+- **清除数据。** 每一个选项都先说明它会清掉什么。
+- **替换官方 recovery。** 系统对 recovery 提的要求 Skyward 都会应答，所以官方那个可以来回
+  刷。
+- **搜索。** 敲几个字母就能找到页面。
+- **高级工具。** 出问题时先来这里。
+- **关于本机。** 电池健康度、充电循环次数这些读数。
+- 重启到系统、recovery、fastboot、bootloader 或 EDL，以及切换槽位。
+- 明暗两套主题。
+- 15 种语言：简体中文、繁體中文、English、Türkçe、Русский、Українська、Español、
+  Português (Brasil)、Bahasa Indonesia、Tiếng Việt、Deutsch、Français、Italiano、
+  Polski、日本語。系统语言在支持之列就用系统语言，否则用英文。
+- 手机里没有系统时，Skyward 照样起得来。
 
-- **无法输入锁屏密码。** recovery 里 `keymaster@4.0/4.1` 注册不上服务，所以 `/data`
-  只在 vold 能免密码安装设备密钥和用户密钥的情况下才打得开——也就是没有锁屏密码的手机。
-- 清缓存、MTP、安装包、侧载和浏览器在这台机器上都还没验证。
-- fastbootd 只能从菜单进入。
+## 在这台机上
 
-验证了什么、怎么验证的，见 [docs/pd2141.md](docs/pd2141.md)。
+已验证可用的：
+
+- 从 recovery 分区启动，在屏幕上画出页面。触摸和两个按键（电源、音量上）都能操作。
+- 熄屏后，触摸或任意按键都会点亮，而且没人碰的屏幕不会自己灭。
+- 冷启动时 `/data` 解密并挂载，`/sdcard` 就是机主的存储，电池、充电、存储的读数来自手机
+  自己的驱动。
+- Wi-Fi 驱动、固件和厂商的 supplicant 都起来了，WLAN 页就是能和它对话的客户端。
+- 振动马达用保留的那一条波形给出按键反馈。
+
+还没做到的：
+
+- **锁屏密码输不进去。** recovery 里 `keymaster@4.0/4.1` 不起服务，所以只有 vold 能在
+  没有密码的情况下装设备密钥和用户密钥时 `/data` 才打得开，等同于没设锁屏的手机。
+- 清 cache、MTP、装应用、sideload 和浏览器在这台机上还没验证。
+- fastbootd 只能从菜单进。
+
+验证了什么、怎么验的，在 [docs/pd2141.md](docs/pd2141.md)。
+
+## 编译进去的是哪张「关于本机」主图
+
+主图在编译界面时就定了，不是画页面时才选。`crates/skyward-ui/build.rs` 把选中的 PNG 复制
+成 `$OUT_DIR/about-hero.png`，`pages.rs` 再用 `include_bytes!` 把它嵌进二进制。同一份源码
+编两次，可以带两张不同的图，而二进制会告诉你它带的是哪一张。
+
+默认是 `crates/skyward-ui/resources/images/Main_About.png`。两个环境变量可以改：
+
+| 变量 | 作用 |
+| --- | --- |
+| `SKYWARD_ABOUT_IMAGE` | 直接指定图片，绝对路径，或相对 `crates/skyward-ui/`。优先级最高；文件不存在、或不是 8 位 RGB/RGBA 的 PNG，会直接编译失败，而不是退回默认图。 |
+| `SKYWARD_ABOUT_ASSET_DIR` | 再多给一个找「按机型那张图」的目录，绝对路径，或相对 `resources/images/`。只有给 PD2141 编的构建才会读它。 |
+
+`SKYWARD_MODEL`、`SKYWARD_DEVICE`、`SKYWARD_TARGET`、`PRODUCT`、`DEVICE`、
+`TARGET_PRODUCT` 里任意一个说出了 PD2141，这次构建就算给 PD2141 编的：`pd2141`、
+`pd2141a`、`2141`、`v2141a`、`iqoo8pro`，大小写和前后标点都无所谓。这样的构建会取
+`resources/images/models/PD2141/2141_About.png`，只要那个文件在、且是合法 PNG；不在就
+用 `Main_About.png`，不报错。本移植设的是 `SKYWARD_MODEL=PD2141`。
+
+所以，本分支给这台机用的图：
+
+```sh
+SKYWARD_MODEL=PD2141 cargo ndk -t arm64-v8a --platform 30 build --release \
+  -p skyward -p skyward-pack --features skyward/vi
+```
+
+换别人自己的图，任何机型都可以：
+
+```sh
+SKYWARD_ABOUT_IMAGE=~/my-hero.png cargo ndk -t arm64-v8a --platform 30 build \
+  --release -p skyward -p skyward-pack --features skyward/vi
+```
+
+8 位 RGB 或 RGBA 的 PNG 都行。图会被缩放到主图卡片里，所以不要求特定尺寸。画这张图的是
+VIrigin 界面，也就是 `vi` 这个 feature；不带它的构建照样会把图嵌进去，只是不会画出来。
 
 ## 构建
-
-「关于本机」的主图是在编译界面时选定的：构建时被告知目标机型是 PD2141，就会打包专用图；
-没有告知则打包默认图。`SKYWARD_MODEL` 就是那个「告知」。
 
 ```sh
 export SKYWARD_MODEL=PD2141
@@ -42,44 +106,44 @@ cargo ndk -t arm64-v8a --platform 30 build --release -p skyward -p skyward-pack 
 cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
 ```
 
-镜像是在手机自己的原厂 recovery 之上打包的，原厂镜像不在本仓库里：
+镜像是在手机自己的官方 recovery 上打包的，那份文件不在本仓库里：
 
 ```sh
 target/aarch64-linux-android/release/skyward-pack recovery \
-  --stock <原厂 recovery 镜像> \
+  --stock <官方 recovery 镜像> \
   --binary target/aarch64-linux-android/release/skyward \
   --system-init target/system-init/aarch64-linux-android/release/system-init \
   --config devices/pd2141.toml \
-  --font <vivo Sans Bold> --font-license <其许可协议> \
-  --mono <vivo Sans Bold> --mono-license <其许可协议> \
+  --font <vivo Sans Bold> --font-license <它的授权文本> \
+  --mono <vivo Sans Bold> --mono-license <它的授权文本> \
   --modules-dir <厂商内核模块> --trim --out skyward-pd2141.img
 ```
 
-vivo Sans 字体和厂商内核模块都来自手机自己的固件，同样不在本仓库里。
+vivo Sans 字体和厂商内核模块都来自手机自带的固件，同样不在本仓库里。
 
 ## 刷入
 
-只写 recovery 分区，并且要留着原厂镜像以便刷回：
+只刷 recovery 分区，并且先留着官方镜像以便刷回：
 
 ```sh
 adb reboot bootloader
 fastboot -s <序列号> flash recovery skyward-pd2141.img
 fastboot reboot
-# 等系统起来后
+# 等系统起来，然后
 adb reboot recovery
 ```
 
-这台手机上不能用 `fastboot reboot recovery`：bootloader 会停在那里不动。Skyward 的
-adb 是无需授权的 root shell；手机不是自己的时候请拔掉数据线。
+`fastboot reboot recovery` 在这台机上不管用，bootloader 会停在原地。Skyward 的 adb 是不需要
+手机上确认的 root shell；手机不是自己的，就别插线。
 
-## 许可证
+## 许可
 
-Skyward 本体是 [GPL-3.0-or-later](LICENSE)。本分支中的 VIrigin 工作是
-[AGPL-3.0-or-later](LICENSE-AGPL-3.0)，两者对合并后的作品同时适用。vivo Sans 字体、
-厂商内核模块，以及上文点名的角色形象，各自保留其自身条款。
+Skyward 本体是 [GPL-3.0-or-later](LICENSE)。本分支的 VIrigin 部分是
+[AGPL-3.0-or-later](LICENSE-AGPL-3.0)，两者合起来时两份义务都适用。vivo Sans 字体、
+厂商内核模块，以及上面点名了角色形象的那张图，各自按自己的条款走。
 
 ## 致谢
 
-Skyward 由 Kirk Lin 编写（[kirklin/skyward](https://github.com/kirklin/skyward)，
-本分支基于 v0.5.2）。PD2141 移植与 VIrigin 界面由 Adam001 完成。界面文字使用 vivo
-官方的 vivo Sans Bold，遵循 vivo 的字体协议。
+Skyward 由 Kirk Lin 编写，见 [kirklin/skyward](https://github.com/kirklin/skyward)，本分支
+基于 v0.5.2。PD2141 移植和 VIrigin 界面是 Adam001 的。界面文字使用 vivo 自己的 vivo Sans
+Bold，按 vivo 的字体授权使用。
