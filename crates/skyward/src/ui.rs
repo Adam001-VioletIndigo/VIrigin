@@ -72,6 +72,18 @@ const TOUCH_WAIT: Duration = Duration::from_secs(5);
 /// about as long after the screen goes off.
 const REST: Duration = Duration::from_secs(5);
 
+/// Files left on the bench that keep the phone up while they are there, so
+/// work on a fault that takes the port away does not hide behind the phone
+/// sleeping: one is made in the recovery service's folder, the other ships
+/// in the ramdisk.
+const KEEPAWAKE: [&str; 2] = ["/cache/skyward/keepawake", "/skyward/keepawake"];
+
+/// What the loop sees of the phone, written down every so often as it runs,
+/// for reading after a fault that takes the port away. Only so much is kept.
+const HEALTH_LOG: &str = "/cache/skyward/health.log";
+const HEALTH_EVERY: Duration = Duration::from_secs(5);
+const HEALTH_MOST: u64 = 4 << 20;
+
 /// Where logs saved to the temporary folder go, in the recovery service's
 /// own folder, and where in internal storage the others do.
 const TMP_LOGS: &str = "/skyward/run/logs";
@@ -1216,9 +1228,22 @@ fn installed(cfg: &DeviceConfig, info: &skyward_info::DeviceInfo) -> Result<Inst
 /// Where KernelSU keeps its modules and their marker files. (VIrigin)
 const ADB_MODULES: &str = "/data/adb/modules";
 
-/// The property KernelSU reads at boot to know it should skip scripts and
-/// disable every module. (VIrigin)
-const SAFE_MODE_PROP: &str = "persist.sys.safemode";
+/// vivo asks for safe mode by leaving `boot-safe` in the bootloader message
+/// before restarting into Android. The phone's own recovery writes exactly
+/// this command when its menu item is chosen; reading it on the next boot is
+/// what puts the system into safe mode. We use the same command rather than
+/// KernelSU's property, so this is vivo's own safe mode, not a module-only
+/// one. (VIrigin)
+const BCB_SAFE_MODE: &str = "boot-safe";
+
+/// Ask the phone to start Android in its own safe mode: leave the command
+/// vivo's recovery uses in misc, then restart into the system. The bootloader
+/// and the system read the command and clear it as they come up. (VIrigin)
+fn enter_vivo_safe_mode() -> Result<()> {
+    let misc = skyward_sys::bcb::misc();
+    skyward_sys::bcb::write(&misc, &skyward_sys::bcb::Bcb { command: BCB_SAFE_MODE.into(), args: Vec::new() })?;
+    power(Target::System)
+}
 
 /// A module's own folder, named after the id KernelSU knows. A bare name
 /// keeps a malformed `module.prop` or a crafted id from writing outside
@@ -1291,11 +1316,6 @@ fn mark_module_removed(id: &str, remove: bool) -> Result<()> {
             Err(e) => Err(e).with_context(|| format!("remove {}", marker.display())),
         }
     }
-}
-
-/// Whether KernelSU will skip its scripts and disable all modules. (VIrigin)
-fn safe_mode() -> bool {
-    skyward_sys::prop(SAFE_MODE_PROP).as_deref() == Some("1")
 }
 
 /// Where `release`'s full package is downloaded to.
@@ -1409,6 +1429,10 @@ struct Pages<'a> {
     blanked: bool,
     /// When the panel gone dark began to rest.
     rested_at: Option<Instant>,
+    /// When what the phone looks like was last written down.
+    health_at: Instant,
+    /// How far a computer last had the USB port, as the health log saw it.
+    usb_seen: Option<UsbLink>,
     /// Started for fastboot, the port goes to the phone's own fastbootd. The
     /// page says whether it came up and how far a computer has the port;
     /// why it did not come up goes to the kernel log and on screen.
@@ -1688,6 +1712,8 @@ impl<'a> Pages<'a> {
             asked: None,
             blanked: false,
             rested_at: None,
+            health_at: Instant::now(),
+            usb_seen: None,
             fastboot,
             port_at,
             transfer,
@@ -1811,6 +1837,15 @@ impl<'a> Pages<'a> {
             }
             Work::Menu | Work::Exit | Work::Fastboot | Work::PromptWipeData | Work::Unsupported(_) => {}
         }
+        // A recovery that came up on its own has no update to open /data for.
+        // The phone's own init mounts that partition before this program
+        // starts, but can leave the owner's own keys out of the kernel: the
+        // file manager then lists encrypted names while nobody has been to
+        // the decrypt page to put them in. Do that work at startup as well.
+        // (VIrigin)
+        if self.decryptor.is_none() && self.eraser.is_none() && self.installer.is_none() && !self.fastboot && !self.sideloading {
+            self.decryptor = Some(Decryptor::start(decrypt::Job::Open)?);
+        }
         // A switch asked for finishes one cut off before itself; fastboot leaves
         // /metadata to fastbootd until the recovery's pages come up.
         if let (Some(worker), false, false) = (self.systems_worker.as_mut(), self.switch_asked, self.fastboot) {
@@ -1877,6 +1912,7 @@ impl<'a> Pages<'a> {
             self.port_at = Instant::now();
         }
         let (lit, shown) = self.show(now)?;
+        self.health(now);
         self.wait(sleeper, uevents, now, lit, shown)?;
         let now = monotonic_ms();
         for slept in sleeper.slept() {
@@ -2113,12 +2149,132 @@ impl<'a> Pages<'a> {
         wait(&fds, timeout)
     }
 
+    /// Writes one line to the health log, if it is not already too long.
+    fn health_note(&mut self, text: &str) {
+        let uptime = fs::read_to_string("/proc/uptime").unwrap_or_default();
+        let at = uptime.split_whitespace().next().unwrap_or("?").to_string();
+        let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(HEALTH_LOG) else {
+            return;
+        };
+        if file.metadata().map(|m| m.len() >= HEALTH_MOST).unwrap_or(false) {
+            return;
+        }
+        let _ = writeln!(file, "uptime={at} {text}");
+    }
+
+    /// Starts the once-a-run black box: a shell outside this process that
+    /// writes down the process table, the tasks' kernel waits, the port's
+    /// state and the kernel log, so a fault that takes the port away still
+    /// leaves a record behind.
+    fn blackbox() {
+        // The log of the run before this one is moved aside first, so a fault
+        // that takes the port away is still on disk when the next run starts.
+        // The readings are kept to what cannot block: /sys/power/wakeup_count
+        // blocks in pm_get_wakeup_count until something writes the count, and
+        // the battery and interrupt tables are probed under a timeout here
+        // rather than on the loop's own thread.
+        const SCRIPT: &str = r##"mkdir -p /cache/skyward
+rm -f /cache/skyward/bb.log.1 /cache/skyward/kmsg.log.1
+mv /cache/skyward/bb.log /cache/skyward/bb.log.1 2>/dev/null
+mv /cache/skyward/kmsg.log /cache/skyward/kmsg.log.1 2>/dev/null
+(
+while true; do
+  echo "== uptime $(cat /proc/uptime) udc=$(cat /sys/class/udc/*/state 2>/dev/null | tr '\n' ',')" >> /cache/skyward/bb.log
+  echo "   bat=$(timeout 2 cat /sys/class/power_supply/battery/capacity 2>&1) irq=$(timeout 2 grep -c . /proc/interrupts 2>&1) vts=$(timeout 2 grep vivo_ts /proc/interrupts 2>&1 | tr -s ' ' | cut -d' ' -f1,2 | tr '\n' ';')" >> /cache/skyward/bb.log
+  for p in /proc/[0-9]*; do
+    c=$(cat $p/comm 2>/dev/null)
+    st=$(cut -d' ' -f3 $p/stat 2>/dev/null)
+    case "$c" in skyward|recovery|adbd|sh|cat) echo "proc ${p#/proc/} $c stat=$st wchan=$(cat $p/wchan 2>/dev/null)" >> /cache/skyward/bb.log;; esac
+    if [ "$c" = "skyward" ] || [ "$st" = "D" ]; then
+      for t in $p/task/*; do
+        echo "  task ${t#/proc/} $(cat $t/comm 2>/dev/null) stat=$(cut -d' ' -f3 $t/stat 2>/dev/null) wchan=$(cat $t/wchan 2>/dev/null)" >> /cache/skyward/bb.log
+      done
+    fi
+  done
+  sleep 2
+done
+) &
+cat /proc/kmsg >> /cache/skyward/kmsg.log 2>/dev/null
+"##;
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            let _ = std::process::Command::new("/system/bin/sh")
+                .arg("-c")
+                .arg(SCRIPT)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+        });
+    }
+
+    /// What the loop sees of the phone, written down every so often so a
+    /// fault that takes the port away leaves the state it happened in.
+    fn health(&mut self, now: u64) {
+        if self.health_at.elapsed() < HEALTH_EVERY {
+            return;
+        }
+        // A fault of no consequence here still leaves a record: the loop goes
+        // on, and the log keeps the readings that did not come back.
+        if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.tell_health(now))) {
+            let why = e
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_string())
+                .or_else(|| e.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "a fault with no message".to_string());
+            self.health_note(&format!("fault: {why}"));
+        }
+    }
+
+    /// The readings the health log takes, one turn in five seconds' time.
+    fn tell_health(&mut self, now: u64) {
+        self.health_at = Instant::now();
+        Self::blackbox();
+        // Each reading is written down before it is taken, so a reading that
+        // never comes back is the last line the log holds.
+        self.health_note("begin");
+        self.health_note("reading controller");
+        let controller = skyward_sys::prop("sys.usb.controller").unwrap_or_else(|| "<none>".into());
+        let udc = fs::read_to_string(Path::new("/sys/class/udc").join(&controller).join("state"))
+            .map(|s| s.trim().to_string())
+            .unwrap_or_else(|e| format!("<{e}>"));
+        self.health_note(&format!("udc_state={controller}:{udc}"));
+        self.health_note("reading usb link");
+        let link = match usb_link() {
+            Ok(l) => format!("{l:?}"),
+            Err(e) => format!("<{e:#}>"),
+        };
+        self.health_note(&format!("usb_link={link}"));
+        self.health_note("reading tasks and load");
+        let tasks = fs::read_dir("/proc/self/task").map(|d| d.count()).unwrap_or(0);
+        let load = fs::read_to_string("/proc/loadavg").unwrap_or_default();
+        self.health_note(&format!("tasks={tasks} load={}", load.trim()));
+        // No /sys/power/wakeup_count here: reading it blocks in
+        // pm_get_wakeup_count until something writes the count, which wedged
+        // this loop at 9.9 s of uptime. Battery and interrupt readings moved
+        // to the black box, where they are taken under a timeout.
+        let text = format!(
+            "core_usb={link} udc_state={controller}:{udc} panel={:?} surface_on={} blanked={} rested_ms={} input_panel={} tasks={tasks} load={}",
+            self.app.panel(now),
+            self.surface.is_on(),
+            self.blanked,
+            self.rested_at.map(|at| at.elapsed().as_millis() as i64).unwrap_or(-1),
+            self.inputs.has_panel(),
+            load.trim(),
+        );
+        self.health_note(&text);
+    }
+
     /// Whether the phone may sleep. With the display off, it sleeps unless
     /// something needs it awake: work under way, fastboot or sideload, a
     /// restart on its way, a command running in the terminal, a network
     /// being joined, the battery read after a uevent, or a computer on the
     /// USB port, whose adb and file transfer stay up.
-    fn may_sleep(&self) -> Result<bool> {
+    fn may_sleep(&mut self) -> Result<bool> {
+        // A mark left on the bench keeps the phone up until it is taken away.
+        if KEEPAWAKE.iter().any(|p| Path::new(p).exists()) {
+            return Ok(false);
+        }
         let systems_busy = self.systems_worker.as_ref().is_some_and(systems::Worker::busy);
         let busy = self.installer.is_some()
             || self.eraser.is_some()
@@ -2138,6 +2294,22 @@ impl<'a> Pages<'a> {
             Some(sh) => !sh.waiting()?,
             None => false,
         };
+        // A port that cannot be read is taken as held by a computer: the phone
+        // stays up for it, and a passing error does not end the pages.
+        let link = match usb_link() {
+            Ok(link) => link,
+            Err(e) => {
+                if self.usb_seen.is_some() {
+                    self.usb_seen = None;
+                    self.health_note(&format!("usb unreadable: {e:#}"));
+                }
+                return Ok(false);
+            }
+        };
+        if self.usb_seen != Some(link) {
+            self.usb_seen = Some(link);
+            self.health_note(&format!("usb now {link:?}"));
+        }
         Ok(self.surface.is_off()
             && !busy
             && !self.fastboot
@@ -2146,7 +2318,7 @@ impl<'a> Pages<'a> {
             && !joining
             && !running
             && self.asked.is_none()
-            && usb_link()? != UsbLink::Connected)
+            && link != UsbLink::Connected)
     }
 
     /// The request in misc is done with: a restart from here on starts the
@@ -2673,6 +2845,15 @@ impl Pages<'_> {
                     opening.layout.backup.display(),
                     opening.layout.version
                 ));
+                for c in &opening.closed {
+                    debug::note(&format!(
+                        "user {} stays closed: lock {} made-up {} why {}",
+                        c.user,
+                        c.lock,
+                        c.made_up,
+                        c.why.as_deref().unwrap_or("(nothing said)")
+                    ));
+                }
                 if let Some(mounted) = &opening.mounted {
                     log_mounted(mounted)?;
                 }
@@ -3009,17 +3190,14 @@ impl Pages<'_> {
                     self.app.report(&format!("{e:#}"), now);
                 }
             }
-            Effect::ReadSafeMode => self.app.safe_mode_read(safe_mode()),
-            Effect::SetSafeMode(on) => {
-                let value = if on { "1" } else { "0" };
-                if let Err(e) = skyward_sys::set_prop(SAFE_MODE_PROP, value) {
+            // Safe mode is a checkbox on the reboot page, kept in the UI
+            // state and acted on when the reboot is confirmed. There is no
+            // persistent property to read or write any more. (VIrigin)
+            Effect::EnterSafeMode => {
+                if let Err(e) = enter_vivo_safe_mode() {
                     self.app.report(&format!("{e:#}"), now);
                 }
             }
-            Effect::EnterSafeMode => match skyward_sys::set_prop(SAFE_MODE_PROP, "1") {
-                Ok(()) => power(Target::System)?,
-                Err(e) => self.app.report(&format!("{e:#}"), now),
-            },
             // Logs that cannot be saved are the page's to report;
             // the recovery carries on.
             Effect::ExportLogs { recovery, kernel, storage } => {

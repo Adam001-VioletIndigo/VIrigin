@@ -38,16 +38,6 @@ impl App {
         }
     }
 
-    /// How KernelSU's persistent safe-mode flag stands. (VIrigin)
-    pub fn safe_mode_read(&mut self, on: bool) {
-        if self.state.safe_mode != on {
-            self.state.safe_mode = on;
-            if matches!(self.screen(), Screen::Modules | Screen::Settings) {
-                self.refresh();
-            }
-        }
-    }
-
     /// The module the page at `index` shows, where the list still holds it.
     pub(super) fn module(&self, index: usize) -> Option<&Module> {
         self.state.modules.as_ref()?.as_ref().ok()?.get(index)

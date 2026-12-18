@@ -33,12 +33,33 @@ pub struct Decryptor {
 impl Decryptor {
     pub fn start(job: Job) -> Result<Decryptor> {
         let worker = Worker::start("decrypt", move |tell| {
-            tell.tell(match job {
-                Job::Open => Ended::Opened(open_data()),
-                Job::Unlock { closed, user, credential, layout } => {
-                    Ended::Unlocked(with_key_service(|service| data::unlock(service, &layout, &closed, user, &credential)))
+            match job {
+                // The phone's own init mounts /data a few seconds after this
+                // program starts. Reading it before then reaches for a
+                // metadata key the key service will not give out yet, and a
+                // single attempt leaves every user's files closed for the
+                // whole run. Wait briefly for the mount the phone is making,
+                // then do the work once. (VIrigin)
+                Job::Open => {
+                    let mut last = String::new();
+                    for _ in 0..20 {
+                        match open_data() {
+                            Ok(opening) => {
+                                tell.tell(Ended::Opened(Ok(opening)));
+                                return;
+                            }
+                            Err(why) => {
+                                last = why;
+                                std::thread::sleep(std::time::Duration::from_millis(500));
+                            }
+                        }
+                    }
+                    tell.tell(Ended::Opened(Err(last)));
                 }
-            });
+                Job::Unlock { closed, user, credential, layout } => {
+                    tell.tell(Ended::Unlocked(with_key_service(|service| data::unlock(service, &layout, &closed, user, &credential))));
+                }
+            }
         })?;
         Ok(Decryptor { worker })
     }
@@ -88,7 +109,16 @@ pub fn with_data_keys<T>(work: impl FnOnce(Option<&KeyMint>) -> Result<T>) -> Re
 /// service to open it ourselves. Kernel key status, not a property, decides.
 pub fn open_data() -> Result<Opening, String> {
     if let Some(opening) = data::already_open().map_err(|e| format!("{e:#}"))? {
-        return Ok(opening);
+        // Vold may have mounted /data without putting the owner's own
+        // keys in. On a phone with no screen lock nobody would be asked
+        // to open them, and every user file would stay as encrypted
+        // names. Finish that work here before the page says it is open.
+        // (VIrigin)
+        let silent = opening.closed.iter().any(|c| !c.needs_credential() && c.why.is_none());
+        return match silent {
+            true => with_data_keys(|keys| data::open_silent_users(keys, opening)),
+            false => Ok(opening),
+        };
     }
     with_data_keys(data::open_without_credential)
 }

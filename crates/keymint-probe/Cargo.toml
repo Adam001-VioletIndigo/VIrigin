@@ -1,0 +1,14 @@
+[package]
+name = "keymint-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = { workspace = true }
+skyward-binder = { path = "../skyward-binder" }
+skyward-crypto = { path = "../skyward-crypto" }
+aes-gcm = "0.10.3"
+sha2 = "0.10.9"
+[lints]
+workspace = true

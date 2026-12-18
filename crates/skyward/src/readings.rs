@@ -36,7 +36,7 @@ impl Readings {
         let cfg = cfg.clone();
         thread::Builder::new()
             .name("readings".into())
-            .spawn(move || {
+            .spawn(move || crate::debug::in_journal(|| {
                 let mut ticks = 0u32;
                 loop {
                     let at_once = match asked.recv_timeout(BATTERY_EVERY) {
@@ -65,7 +65,7 @@ impl Readings {
                         return;
                     }
                 }
-            })
+            }))
             .context("start the readings thread")?;
         Ok(Readings { taken, asks })
     }

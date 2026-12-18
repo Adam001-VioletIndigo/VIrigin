@@ -244,8 +244,6 @@ pub enum Confirm {
     InstallSystem,
     /// Mark a module for removal at the next boot. (VIrigin)
     DeleteModule(usize),
-    /// Reboot into Android with KernelSU's modules disabled. (VIrigin)
-    EnterSafeMode,
 }
 
 /// What a control does when touched.
@@ -418,14 +416,9 @@ pub enum Action {
     UndoModuleDelete(usize),
     /// Open vivo's own firmware page, where the official full package can
     /// be downloaded. (VIrigin)
-    OpenOfficialFirmware,
-    /// Reboot into the system with KernelSU's modules disabled. (VIrigin)
-    EnterSafeMode,
-    /// Reload KernelSU's persistent safe-mode flag, so the switch can be
-    /// turned off again. (VIrigin)
-    ReadSafeMode,
-    /// Turn KernelSU's persistent safe-mode flag on or off. (VIrigin)
-    SetSafeMode(bool),
+    DownloadLatestOfficial,
+    /// Tick or untick safe mode on the restart page. (VIrigin)
+    ToggleSafeMode,
     /// A control whose work is not wired up yet; touching it says so.
     Unavailable(&'static str),
     /// Open the address the browser page shows, to type another.
@@ -648,13 +641,9 @@ pub enum Effect {
     SetModule { id: String, enabled: bool },
     /// Write or remove a module's `remove` marker. (VIrigin)
     MarkModuleRemoved { id: String, remove: bool },
-    /// Set KernelSU's persistent safe-mode property and restart Android.
-    /// (VIrigin)
+    /// Set the bootloader message so that Android starts in vivo's own safe
+    /// mode, then restart. (VIrigin)
     EnterSafeMode,
-    /// Read KernelSU's persistent safe-mode property. (VIrigin)
-    ReadSafeMode,
-    /// Set KernelSU's persistent safe-mode property. (VIrigin)
-    SetSafeMode(bool),
     /// Merge the update that waits in the slot the phone runs from,
     /// telling how it goes with [`App::set_update`].
     Merge,
@@ -1437,6 +1426,12 @@ impl App {
 
     pub fn screen(&self) -> Screen {
         self.top().0
+    }
+
+    /// TEMP(touch): how far the top page is scrolled and how far it can, for
+    /// the trace line.
+    pub fn scrolled(&self) -> (f32, f32) {
+        (self.top().1, self.max_scroll())
     }
 
     fn top(&self) -> &(Screen, f32, Focus) {

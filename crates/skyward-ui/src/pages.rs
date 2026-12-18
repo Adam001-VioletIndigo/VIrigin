@@ -128,6 +128,9 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
             FsAction::Repair => (confirm::REPAIR, true),
             FsAction::Remake(_) => (confirm::CHANGE, true),
         },
+        // Restarting into the system with safe mode ticked is a danger:
+        // modules are left out and the system starts bare. (VIrigin)
+        Confirm::Reboot if s.reboot == 0 && s.safe_mode => (confirm::REBOOT_SAFE, true),
         Confirm::Reboot => (confirm::REBOOT, false),
         Confirm::Wipe => (confirm::WIPE, true),
         Confirm::Flash => (confirm::FLASH, true),
@@ -144,7 +147,6 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
         Confirm::SwitchSystem => (confirm::SWITCH_AND_REBOOT, false),
         Confirm::RemoveSystem => (confirm::REMOVE, true),
         Confirm::InstallSystem => (confirm::INSTALL, false),
-        Confirm::EnterSafeMode => (confirm::REBOOT, true),
     };
     (s.lang.pick(label), danger)
 }
@@ -1362,7 +1364,7 @@ fn code(cx: &Ctx, mut c: Canvas, user: u32, keys: Keys, checking: bool) -> Frame
 /// Reboot target picker with a swipe-to-confirm control.
 pub fn reboot(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
-    let mut c = page(cx);
+    let mut c = long_page(cx);
     let mut out = Vec::new();
     let top = t.m.content_top;
     let mut y = widgets::section_first(&mut c, t, f, top, l.pick(texts::reboot::TO));
@@ -1381,6 +1383,17 @@ pub fn reboot(cx: &Ctx) -> Frame {
     let picks: Vec<Action> = (0..TARGETS.len()).map(Action::RebootTarget).collect();
     out.extend(hits(&targets.rows, &picks));
     y = targets.bottom;
+    // Safe mode is only offered for the system, and only after it has been
+    // picked: it is vivo's own safe mode, asked for by the bootloader
+    // message the phone's recovery writes. (VIrigin)
+    if s.reboot == 0 {
+        y = widgets::section(&mut c, t, f, y, l.pick(texts::reboot::SAFE_MODE_TITLE));
+        let safe = widgets::list(&mut c, t, f, y, &[
+            Row::new(l.pick(texts::reboot::SAFE_MODE)).icon(PURPLE, Icon::Shield).trail(Trail::Switch(s.safe_mode)),
+        ]);
+        out.extend(hits(&safe.rows, &[Action::ToggleSafeMode]));
+        y = widgets::footnote(&mut c, t, f, safe.bottom + t.m.card_gap, l.pick(texts::reboot::SAFE_MODE_NOTE));
+    }
     if let Some(slot) = cx.info.slot {
         let next = match &s.boot_slots {
             Some(Ok(slots)) if slots.active == slot => texts::reboot::current(l, slot.letter()),
@@ -1396,7 +1409,7 @@ pub fn reboot(cx: &Ctx) -> Frame {
     let (label, danger) = confirm_label(Confirm::Reboot, cx.state);
     let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
     out.push(Hit { rect: track, action: Action::Confirm(Confirm::Reboot) });
-    Frame::new(t, c, out, l.pick(texts::page::REBOOT), top)
+    Frame::new(t, fit(c, t, track.y + track.h), out, l.pick(texts::page::REBOOT), top)
 }
 
 /// Installing, opened from the home page: the system on the phone now, and
@@ -2524,10 +2537,10 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Row::new(l.pick(texts::page::RELABEL)).icon(PURPLE, Icon::Shield),
         Row::new(l.pick(texts::page::FILESYSTEMS)).icon(RED, Icon::Mount),
         Row::new(l.pick(texts::page::LOGS)).icon(ORANGE, Icon::Log),
-        // KernelSU-style module management and vivo's own firmware page
-        // live under Advanced. (VIrigin)
+        // KernelSU-style module management and the way to the newest
+        // official package live under Advanced. (VIrigin)
         Row::new(l.pick(texts::page::MODULES)).icon(PURPLE, Icon::Install),
-        Row::new(l.pick(texts::page::OFFICIAL_FIRMWARE)).icon(BLUE, Icon::Globe),
+        Row::new(l.pick(texts::page::OFFICIAL_LATEST)).icon(BLUE, Icon::Globe),
         Row::new(l.pick(texts::page::UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
     ]);
     let out = hits(&tools.rows, &[
@@ -2537,29 +2550,21 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Action::Open(Screen::Filesystems),
         Action::Open(Screen::Logs),
         Action::Open(Screen::Modules),
-        Action::OpenOfficialFirmware,
+        Action::DownloadLatestOfficial,
         Action::Open(Screen::Update),
     ]);
     Frame::new(t, c, out, l.pick(texts::page::ADVANCED), top)
 }
 
-/// KernelSU-style module manager. The switch is safe mode: on the next
-/// Android boot KernelSU skips its scripts and disables every module.
-/// (VIrigin)
+/// KernelSU-style module manager: what is in /data/adb/modules, and what
+/// can be done with each of them. Safe mode is not here: it belongs to the
+/// restart page, and it is vivo's own safe mode. (VIrigin)
 pub fn modules(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let mut c = long_page(cx);
     let mut out = Vec::new();
     let top = t.m.content_top;
-    let y = widgets::section_first(&mut c, t, f, top, l.pick(texts::module::SAFE_MODE));
-    let safe = widgets::list(&mut c, t, f, y, &[
-        Row::new(l.pick(texts::module::SAFE_MODE)).icon(PURPLE, Icon::Shield).trail(Trail::Switch(s.safe_mode)),
-    ]);
-    out.extend(hits(&safe.rows, &[Action::SetSafeMode(!s.safe_mode)]));
-    let reboot = widgets::button(&mut c, t, f, safe.bottom + t.m.card_gap, l.pick(texts::module::REBOOT_SAFE));
-    out.push(Hit { rect: reboot, action: Action::Confirm(Confirm::EnterSafeMode) });
-    let mut y = widgets::footnote(&mut c, t, f, reboot.y + reboot.h + t.m.card_gap, l.pick(texts::module::SAFE_MODE_NOTE));
-    y = widgets::section(&mut c, t, f, y + t.m.card_gap, l.pick(texts::module::TITLE));
+    let mut y = widgets::section_first(&mut c, t, f, top, l.pick(texts::module::TITLE));
     match &s.modules {
         None => {
             y = widgets::footnote(&mut c, t, f, y, l.pick(texts::module::OPEN_FIRST));
@@ -2613,20 +2618,18 @@ pub fn module(cx: &Ctx, index: usize) -> Frame {
     let rows = if removed {
         vec![
             Row::new(l.pick(texts::module::UNDO)).icon(PURPLE, Icon::Shield),
-            Row::new(l.pick(texts::module::SAFE_MODE)).icon(SLATE, Icon::Shield).trail(Trail::Value(l.pick(if s.safe_mode { texts::module::SAFE_MODE_ON } else { texts::module::SAFE_MODE_OFF }))),
         ]
     } else {
         vec![
             Row::new(l.pick(if enabled { texts::module::DISABLE } else { texts::module::ENABLE })).icon(PURPLE, Icon::Shield),
             Row::new(l.pick(texts::module::UNINSTALL)).icon(RED, Icon::Wipe),
-            Row::new(l.pick(texts::module::SAFE_MODE)).icon(SLATE, Icon::Shield).trail(Trail::Value(l.pick(if s.safe_mode { texts::module::SAFE_MODE_ON } else { texts::module::SAFE_MODE_OFF }))),
         ]
     };
     let block = widgets::list(&mut c, t, f, top, &rows);
     let actions = if removed {
-        vec![Action::UndoModuleDelete(index), Action::Confirm(Confirm::EnterSafeMode)]
+        vec![Action::UndoModuleDelete(index)]
     } else {
-        vec![Action::ToggleModule(index), Action::AskDeleteModule(index), Action::Confirm(Confirm::EnterSafeMode)]
+        vec![Action::ToggleModule(index), Action::AskDeleteModule(index)]
     };
     out.extend(hits(&block.rows, &actions));
     let mut y = widgets::footnote(&mut c, t, f, block.bottom + t.m.card_gap, &module_name);

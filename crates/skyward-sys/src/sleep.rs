@@ -155,6 +155,16 @@ impl Wakeful {
     pub fn fd(&self) -> RawFd {
         self.epoll.as_raw_fd()
     }
+
+    /// TEMP(touch): whether `fd` is followed.
+    pub fn followed(&self, fd: RawFd) -> bool {
+        let mut origin = libc::epoll_event { events: 0, u64: 0 };
+        let found = unsafe { libc::epoll_ctl(self.epoll.as_raw_fd(), libc::EPOLL_CTL_ADD, fd, &mut origin) } == 0;
+        if found {
+            unsafe { libc::epoll_ctl(self.epoll.as_raw_fd(), libc::EPOLL_CTL_DEL, fd, std::ptr::null_mut()) };
+        }
+        found
+    }
 }
 
 /// Suspend the phone, unless `allowed` says the screen's loop took its

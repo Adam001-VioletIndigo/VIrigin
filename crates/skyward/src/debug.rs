@@ -53,6 +53,7 @@ pub fn early() {
         // folder and its files are opened to everyone, so that the log of a
         // run that went wrong can be pulled off the phone without root.
         let _ = fs::set_permissions(&folder, fs::Permissions::from_mode(0o755));
+        save_pstore(&folder);
         // This run appends to its own journal; the last one is rolled over
         // first, so that what a failure left is still there to be read.
         roll(&folder, "recovery.log");
@@ -70,6 +71,35 @@ pub fn early() {
     let _ = FOLDERS.set(open);
     write_all("meta.txt", &meta());
     stage("the recovery starts");
+}
+
+/// Keep what the kernel's crash store held from an earlier run beside the
+/// journal, so a boot that follows a panic can still be read after the
+/// store has been overwritten or cleared.
+fn save_pstore(folder: &Path) {
+    let Ok(dir) = fs::read_dir("/sys/fs/pstore") else { return };
+    let at = folder.join("pstore");
+    let mut kept = 0;
+    for entry in dir.flatten() {
+        let src = entry.path();
+        if !src.is_file() {
+            continue;
+        }
+        if fs::create_dir_all(&at).is_err() {
+            return;
+        }
+        let dst = at.join(entry.file_name());
+        let fresh = match (fs::metadata(&src), fs::metadata(&dst)) {
+            (Ok(a), Ok(b)) => a.len() != b.len() || a.modified().ok() != b.modified().ok(),
+            _ => true,
+        };
+        if fresh && fs::copy(&src, &dst).is_ok() {
+            kept += 1;
+        }
+    }
+    if kept > 0 {
+        raw_kmsg(&format!("pstore: kept {kept} file(s) beside the journal"));
+    }
 }
 
 /// Mount a partition where the phone's own table mounts it, if it is not
@@ -164,6 +194,18 @@ pub fn snapshot(label: &str) {
         append(&folder.join("snapshot.txt"), &text);
     }
     skyward_sys::sync_log();
+}
+
+/// Call `body` with the journal's folders bound to their names: a worker
+/// thread keeps the names but not the bindings of the thread that made it, so
+/// a line written there would have no folder to go into.
+pub fn in_journal<T>(body: impl FnOnce() -> T) -> T {
+    let places: Vec<(PathBuf, PathBuf)> = folders()
+        .iter()
+        .filter_map(|folder| fs::canonicalize(folder).ok().map(|bound| (bound, folder.clone())))
+        .collect();
+    let _bound = skyward_sys::bind_mounts(&places);
+    body()
 }
 
 /// Write what a failure left: the stage it reached, the error, and the

@@ -9,6 +9,7 @@ pub mod page;
 pub mod reach;
 pub mod release;
 pub mod supplicant;
+pub mod vivo;
 pub mod wlan;
 
 /// Work stopped because it was asked to.

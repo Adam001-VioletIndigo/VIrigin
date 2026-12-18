@@ -650,25 +650,21 @@ impl App {
                 self.open(Screen::Module(index));
                 return self.arrive_at(Screen::Module(index));
             }
-            Action::OpenOfficialFirmware => {
+            Action::DownloadLatestOfficial => {
                 if !self.state.online() {
                     self.open(Screen::Wlan);
                     return self.arrive_at(Screen::Wlan);
                 }
-                // The official full package has to come from vivo's own
-                // site. The recovery's small browser shows the page and
-                // its links; the zip is then installed from Install.
-                // (VIrigin)
+                // TODO(VIrigin): ask vivo's own server for the newest full
+                // package and install it, the way the official recovery
+                // does. Until that is written, the page is still shown.
                 let url = self.state.browser.go("https://www.vivo.com.cn/upgrade/index");
                 self.open(Screen::Browser);
                 return vec![Effect::FetchPage { url }];
             }
-            Action::EnterSafeMode => return vec![Effect::EnterSafeMode],
-            Action::ReadSafeMode => return vec![Effect::ReadSafeMode],
-            Action::SetSafeMode(on) => {
-                self.state.safe_mode = on;
+            Action::ToggleSafeMode => {
+                self.state.safe_mode = !self.state.safe_mode;
                 self.refresh();
-                return vec![Effect::SetSafeMode(on)];
             }
             Action::Unavailable(text) => self.say(text, now),
         }
@@ -821,6 +817,9 @@ impl App {
     pub(super) fn confirmed(&mut self, which: Confirm, now: u64) -> Vec<Effect> {
         let (l, mut fx) = (self.state.lang, Vec::new());
         match which {
+            // Safe mode only means something for the system; the tick on the
+            // restart page is ignored for every other target. (VIrigin)
+            Confirm::Reboot if self.state.reboot == 0 && self.state.safe_mode => fx.push(Effect::EnterSafeMode),
             Confirm::Reboot => fx.push(Effect::Reboot(TARGETS[self.state.reboot])),
             Confirm::Wipe => {
                 let chosen: Vec<Wipe> = WIPES.iter().zip(self.state.wipe).filter(|(_, on)| *on).map(|(&w, _)| w).collect();
@@ -961,7 +960,6 @@ impl App {
                     fx.push(Effect::MarkModuleRemoved { id, remove: true });
                 }
             }
-            Confirm::EnterSafeMode => fx.push(Effect::EnterSafeMode),
         }
         fx
     }

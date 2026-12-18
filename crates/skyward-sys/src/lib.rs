@@ -495,3 +495,141 @@ mod tests {
         assert_eq!(yes_or_no(None), None);
     }
 }
+/// The path types [`bind_mounts`] and [`on_signal`] take.
+#[cfg(target_os = "android")]
+use std::ffi::{CStr, CString};
+#[cfg(target_os = "android")]
+use std::path::PathBuf;
+
+/// Keep `places`, each named by the path it is now, at the name it was made
+/// under, where a thread that kept the name but not the binding can still
+/// reach it. Bound only where the name it was made under is not the same
+/// place; undone when the returned holder drops.
+pub fn bind_mounts(places: &[(PathBuf, PathBuf)]) -> Bindings {
+    let mut bound = Vec::new();
+    for (made, path) in places {
+        if made == path {
+            continue;
+        }
+        if !path.is_dir() {
+            continue;
+        }
+        let at = match CString::new(path.as_os_str().as_encoded_bytes()) {
+            Ok(at) => at,
+            Err(_) => continue,
+        };
+        let there = match CString::new(made.as_os_str().as_encoded_bytes()) {
+            Ok(there) => there,
+            Err(_) => continue,
+        };
+        // A bare bind mount keeps the place it is made on; the private one
+        // lets it be undone again.
+        let once = unsafe { libc::mount(there.as_ptr(), at.as_ptr(), std::ptr::null(), libc::MS_BIND, std::ptr::null()) };
+        if once != 0 {
+            continue;
+        }
+        if unsafe { libc::mount(std::ptr::null(), at.as_ptr(), std::ptr::null(), libc::MS_BIND | libc::MS_REC | libc::MS_PRIVATE, std::ptr::null()) } != 0 {
+            unsafe { libc::umount2(at.as_ptr(), libc::MNT_DETACH) };
+            continue;
+        }
+        bound.push(at);
+    }
+    Bindings { bound }
+}
+
+/// The places [`bind_mounts`] kept, undone when this drops.
+pub struct Bindings {
+    bound: Vec<CString>,
+}
+
+impl Drop for Bindings {
+    fn drop(&mut self) {
+        for at in self.bound.drain(..).rev() {
+            unsafe { libc::umount2(at.as_ptr(), libc::MNT_DETACH) };
+        }
+    }
+}
+
+/// The signals hooked, and how the one that came was sent.
+#[cfg(target_os = "android")]
+static HOOKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How the hooked signals are written down.
+#[cfg(target_os = "android")]
+static TOLD: std::sync::OnceLock<fn(libc::c_int, &libc::siginfo_t)> = std::sync::OnceLock::new();
+
+/// Hook `signum`, which ends the process as it would have: what it was
+/// written down as is kept in the file the runner leaves for the next boot,
+/// and the signal is sent on to the process as it was before.
+#[cfg(target_os = "android")]
+pub fn on_signal(signum: libc::c_int, told: fn(libc::c_int, &libc::siginfo_t)) -> Result<()> {
+    if !(1..=64).contains(&signum) {
+        anyhow::bail!("signal {signum} does not exist");
+    }
+    unsafe extern "C" fn handle(signum: libc::c_int, info: *mut libc::siginfo_t, _where: *mut libc::c_void) {
+        let info = unsafe { info.as_ref() };
+        let word = HOOKED.load(std::sync::atomic::Ordering::Relaxed);
+        if let Some(info) = info
+            && signum > 0
+            && signum <= 64
+            && word & (1u64 << (signum - 1)) != 0
+        {
+            let told = TOLD.get();
+            if let Some(told) = told {
+                told(signum, info);
+            }
+        }
+        unsafe { end_as_hooked(signum) };
+    }
+    unsafe extern "C" {
+        #[link_name = "sigaction"]
+        fn set_action(signum: libc::c_int, act: *const libc::sigaction, old: *mut libc::sigaction) -> libc::c_int;
+    }
+    let _ = TOLD.get_or_init(|| told);
+    let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
+    act.sa_sigaction = handle as usize;
+    act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+    let mut was: libc::sigaction = unsafe { std::mem::zeroed() };
+    if unsafe { set_action(signum, &act, &mut was) } != 0 {
+        return Err(std::io::Error::last_os_error()).context("hook a signal");
+    }
+    // What was there is asked of the default action again: the signal is sent
+    // on to the process once it is written down.
+    let mut back: libc::sigaction = unsafe { std::mem::zeroed() };
+    back.sa_sigaction = libc::SIG_DFL;
+    back.sa_flags = 0;
+    if unsafe { set_action(signum, &back, std::ptr::null_mut()) } != 0 {
+        return Err(std::io::Error::last_os_error()).context("let a hooked signal end the run as it would");
+    }
+    HOOKED.fetch_or(1u64 << (signum - 1), std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
+/// The default action of a signal the run was hooked for, sent now.
+#[cfg(target_os = "android")]
+pub fn end_as_hooked(signum: libc::c_int) {
+    let _ = sync_log();
+    unsafe { libc::raise(signum) };
+}
+
+/// Who sent a signal written down, when it came from no program, as the
+/// kernel can tell: for a signal a watchdog or the kernel itself sent.
+#[cfg(target_os = "android")]
+unsafe extern "C" {
+    fn sigaction(signum: libc::c_int, act: *const libc::sigaction, old: *mut libc::sigaction) -> libc::c_int;
+    fn strsignal(signum: libc::c_int) -> *const libc::c_char;
+}
+
+/// How a signal the recovery ends on was sent: its number, who sent it, the
+/// code and the sender's own id, in a form a journal can hold.
+#[cfg(target_os = "android")]
+pub fn signal_ending(signum: libc::c_int, info: &libc::siginfo_t) -> String {
+    let name = unsafe { strsignal(signum) };
+    let name = if name.is_null() {
+        format!("signal {signum}")
+    } else {
+        format!("{signum} {}", unsafe { CStr::from_ptr(name) }.to_string_lossy())
+    };
+    let (code, pid, uid) = (unsafe { info.si_code }, unsafe { info.si_pid() }, unsafe { info.si_uid() });
+    format!("{name}: code {code} from {pid}, sent with {uid}")
+}

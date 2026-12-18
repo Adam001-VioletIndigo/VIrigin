@@ -362,6 +362,42 @@ pub fn already_open() -> Result<Option<Opening>> {
     Ok(Some(Opening { mounted: None, closed, layout }))
 }
 
+/// Let in the keys of users the phone's vold left out, who have no
+/// credential for anyone to type. A phone that mounts /data before this
+/// recovery starts, as the Android 14 phone does, can have every shared
+/// key in the kernel and still have none of the owner's own files: the
+/// decrypt page then says everything is open while the file manager shows
+/// encrypted names. Asking for a code would not help where the phone set
+/// none, so try the credential the phone uses in place of one and keep
+/// only those that still fail. (VIrigin)
+pub fn open_silent_users(keys: Option<&KeyMint>, opening: Opening) -> Result<Opening> {
+    let service = key_service(keys)?;
+    let Opening { mounted, closed, layout } = opening;
+    let mut still = Vec::new();
+    let mut owner = Note::default();
+    for c in closed {
+        if c.needs_credential() || c.why.is_some() {
+            still.push(c);
+            continue;
+        }
+        let at = Path::new(MOUNT).join("system_ce").join(c.user.to_string());
+        if at.is_dir() && crate::fscrypt::unlocked(&at)? {
+            // Another part of the phone let this key in while we were
+            // reading; there is nothing left to do for this user.
+            continue;
+        }
+        match open_user_files(service, &layout, c.user, None, None) {
+            Ok(note) => {
+                if c.user == OWNER {
+                    owner = note;
+                }
+            }
+            Err(e) => still.push(Closed { why: Some(format!("{e:#}")), ..c }),
+        }
+    }
+    Ok(Opening { mounted, closed: open_made_up(service, &layout, still, &owner), layout })
+}
+
 /// Open the data partition as far as it opens with nothing a user knows:
 /// mount it where it is not mounted, let in the keys of the files that
 /// belong to no one user and of each user's files readable before they

@@ -2,9 +2,14 @@
 //! call in it carries plain numbers the way the newer one does, but hands
 //! anything longer over as an address: the driver copies what the address
 //! points at into the far side's own room and rewrites the address to
-//! match. Where the newer layout writes a length and then the bytes, this
-//! one writes a frame saying where the bytes are, and then an address for
-//! the bytes themselves pointing back at that frame.
+//! match.
+//!
+//! What a run of bytes is named by is a pair of words: where the bytes lie
+//! and how many there are. The bytes themselves follow as an address of
+//! their own, saying they sit inside that pair. Records that hold bytes of
+//! their own, such as a list of settings, are written the same way, and each
+//! record's bytes say they sit inside the run of records at the record's own
+//! offset.
 
 use crate::parcel::Payload;
 use anyhow::{bail, Context, Result};
@@ -26,9 +31,9 @@ const ADDRESS_BYTES: usize = 40;
 /// word saying how far the object's interface travels; this one does not.
 const OBJECT_BYTES: usize = 24;
 
-/// A frame as the phone's own libraries hold one in memory: where the bytes
-/// are, how many there are, and whether whoever holds it frees them.
-const FRAME_BYTES: usize = 16;
+/// How much room the pair of words naming a run of bytes takes: where the
+/// bytes lie, and how many there are.
+const PAIR_BYTES: usize = 16;
 
 /// What the driver copies for an address is rounded up to a whole word.
 const WORD: u64 = 8;
@@ -49,17 +54,7 @@ impl Message {
         Message::default()
     }
 
-    /// Append another message's values with their addresses, so the driver
-    /// relocates pointers in a structure embedded in this call.
-    pub fn append(&mut self, other: &Message) {
-        let at = self.data.len() as u64;
-        self.data.extend_from_slice(&other.data);
-        self.addresses.extend(other.addresses.iter().map(|a| at + *a));
-        self.held.extend(other.held.iter().cloned());
-        self.pointed += other.pointed;
-    }
-
-    /// A call to `interface`, opened with the name the far side checks
+    /// A call to an interface, opened with the name the far side checks
     /// before it looks at anything the method itself takes.
     pub fn call(interface: &str) -> Message {
         let mut m = Message::default();
@@ -79,57 +74,93 @@ impl Message {
         self.data.extend_from_slice(&v.to_le_bytes());
     }
 
-    /// A run of bytes: the frame that says where they are, then an address
-    /// for the bytes themselves.
+    /// A run of bytes: the pair of words saying where they lie and how many
+    /// there are, then the bytes themselves saying they sit inside it.
     pub fn bytes(&mut self, value: &[u8]) {
-        let at = self.keep(value.to_vec());
-        self.framed(at, value.len(), value.len());
+        self.raw(value, value.len(), value.len());
     }
 
-    /// Text, which is a run of bytes with a terminator the count leaves
-    /// out.
+    /// Text, which is a run of bytes with a terminator the count leaves out.
     pub fn text(&mut self, value: &str) {
         let mut raw = value.as_bytes().to_vec();
         raw.push(0);
-        let at = self.keep(raw);
-        self.framed(at, value.len(), value.len() + 1);
+        self.raw(&raw, value.len(), value.len() + 1);
     }
 
-    /// Hold on to bytes the driver will read, and say where they are.
+    /// A run of bytes the far side reads as one buffer, whatever it holds:
+    /// the pair of words saying where the bytes lie and how many there are,
+    /// then the bytes themselves. Answers which address of the call the bytes
+    /// are, which is what bytes held in records inside the run name.
+    pub fn raw(&mut self, value: &[u8], count: usize, length: usize) -> usize {
+        if value.is_empty() || length == 0 {
+            // An empty run of bytes is still a pair of words, told to name
+            // nothing at all, with one address beside it for the nothing the
+            // pair names: the far side steps over that address even when the
+            // run is empty, and checks that it lies where it looked for it.
+            let pair_at = self.keep(vec![0u8; PAIR_BYTES]);
+            let which = self.address(pair_at, PAIR_BYTES, None);
+            return self.address(0, 0, Some((which, 0)));
+        }
+        let at = self.hold(value);
+        let mut pair = Vec::with_capacity(PAIR_BYTES);
+        pair.extend_from_slice(&at.to_le_bytes());
+        pair.extend_from_slice(&(count as u64).to_le_bytes());
+        let pair_at = self.keep(pair);
+        let which = self.address(pair_at, PAIR_BYTES, None);
+        self.address(at, length, Some((which, 0)))
+    }
+
+    /// Hold on to bytes the driver will read, and say where they lie.
+    pub fn hold(&mut self, bytes: &[u8]) -> u64 {
+        self.keep(bytes.to_vec())
+    }
+
+    /// Write an address among the values for a run of bytes that stands on
+    /// its own, and say which address of the call it is.
+    pub fn object(&mut self, at: u64, length: usize) -> usize {
+        self.address(at, length, None)
+    }
+
+    /// Write an address among the values for a run of bytes that sits inside
+    /// another address of the same call, the given number of bytes into what
+    /// that one points at. Answers which address of the call this is.
+    pub fn inside(&mut self, parent: usize, offset: usize, at: u64, length: usize) -> usize {
+        self.address(at, length, Some((parent, offset)))
+    }
+
     fn keep(&mut self, bytes: Vec<u8>) -> u64 {
+        if bytes.is_empty() {
+            return 0;
+        }
         let bytes = bytes.into_boxed_slice();
         let at = bytes.as_ptr() as u64;
         self.held.push(bytes);
         at
     }
 
-    /// The pair of addresses a run of bytes is written as: the frame, and
-    /// then the bytes it points at.
-    fn framed(&mut self, at: u64, count: usize, length: usize) {
-        let mut frame = Vec::with_capacity(FRAME_BYTES);
-        frame.extend_from_slice(&at.to_le_bytes());
-        frame.extend_from_slice(&(count as u32).to_le_bytes());
-        // Whoever reads the frame does not free what it points at.
-        frame.extend_from_slice(&[0; 4]);
-        let frame_at = self.keep(frame);
-        let parent = self.address(frame_at, FRAME_BYTES, None);
-        self.address(at, length, Some(parent));
-    }
-
-    /// Write an address among the values and say where it sits, which is
-    /// how the driver finds it. The answer is which address this is, for
-    /// the one pointing inside it to name.
-    fn address(&mut self, at: u64, length: usize, inside: Option<usize>) -> usize {
+    /// Write an address among the values and say where it sits, which is how
+    /// the driver finds it. The answer is which address this is, for the one
+    /// pointing inside it to name.
+    ///
+    /// An address for nothing at all is still written, because the far side
+    /// steps over one for every run of bytes the call carries, but the
+    /// driver is not told of it: there is nothing there for it to carry. Its
+    /// parent is named all the same, since the far side checks that an
+    /// address left out sits where it was expected to.
+    fn address(&mut self, at: u64, length: usize, inside: Option<(usize, usize)>) -> usize {
         let which = self.addresses.len();
-        self.addresses.push(self.data.len() as u64);
+        if at != 0 {
+            self.addresses.push(self.data.len() as u64);
+        }
         self.data.extend_from_slice(&ADDRESS.to_le_bytes());
         self.data.extend_from_slice(&inside.map_or(0, |_| INSIDE_ANOTHER).to_le_bytes());
         self.data.extend_from_slice(&at.to_le_bytes());
         self.data.extend_from_slice(&(length as u64).to_le_bytes());
-        self.data.extend_from_slice(&(inside.unwrap_or(0) as u64).to_le_bytes());
-        // The address inside the frame is the frame's first field.
-        self.data.extend_from_slice(&0u64.to_le_bytes());
-        self.pointed += (length as u64).next_multiple_of(WORD);
+        self.data.extend_from_slice(&(inside.map_or(0, |(parent, _)| parent) as u64).to_le_bytes());
+        self.data.extend_from_slice(&(inside.map_or(0, |(_, offset)| offset) as u64).to_le_bytes());
+        if at != 0 {
+            self.pointed += (length as u64).next_multiple_of(WORD);
+        }
         which
     }
 }
@@ -176,15 +207,22 @@ impl<'a> Answer<'a> {
         Ok(i32::from_le_bytes(self.take(4)?.try_into().expect("four bytes")))
     }
 
+    pub fn u32(&mut self) -> Result<u32> {
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().expect("four bytes")))
+    }
+
+    pub fn u64(&mut self) -> Result<u64> {
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().expect("eight bytes")))
+    }
+
     /// A truth value: a byte, padded to four as everything is.
     pub fn bool(&mut self) -> Result<bool> {
         Ok(self.take(4)?[0] != 0)
     }
 
-    /// The bytes an address in the reply points at. The driver has already
-    /// moved them into this program's own room and rewritten the address,
-    /// so they are read where they lie.
-    pub fn pointed(&mut self) -> Result<&'a [u8]> {
+    /// The run of bytes an address in the reply names: where they lie and
+    /// how many there are. An address for nothing at all names nothing.
+    pub fn run(&mut self) -> Result<(u64, u64)> {
         let raw = self.take(ADDRESS_BYTES)?;
         let kind = u32::from_le_bytes(raw[0..4].try_into().expect("four bytes"));
         if kind != ADDRESS {
@@ -192,13 +230,37 @@ impl<'a> Answer<'a> {
         }
         let at = u64::from_le_bytes(raw[8..16].try_into().expect("eight bytes"));
         let length = u64::from_le_bytes(raw[16..24].try_into().expect("eight bytes"));
+        Ok((at, length))
+    }
+
+    /// Step over an address in the reply without looking at what it names.
+    pub fn skip(&mut self) -> Result<()> {
+        self.take(ADDRESS_BYTES)?;
+        Ok(())
+    }
+
+    /// The bytes an address read out of a reply names. The driver has
+    /// already moved them into this program's own room, so they are read
+    /// where they lie, and they stay there for as long as this program runs.
+    pub fn bytes_of(at: u64, length: u64) -> &'static [u8] {
+        if at == 0 {
+            return &[];
+        }
+        unsafe { std::slice::from_raw_parts(at as *const u8, length as usize) }
+    }
+
+    /// The bytes an address in the reply points at. The driver has already
+    /// moved them into this program's own room and rewritten the address,
+    /// so they are read where they lie.
+    pub fn pointed(&mut self) -> Result<&'a [u8]> {
+        let (at, length) = self.run()?;
         if at == 0 {
             bail!("the service left out something the call asked for");
         }
         Ok(unsafe { std::slice::from_raw_parts(at as *const u8, length as usize) })
     }
 
-    /// Text the far side wrote as its own value rather than as a frame.
+    /// Text the far side wrote as its own value rather than as a pair.
     fn text(&mut self) -> Result<String> {
         let units = self.i32()?;
         if units < 0 {
@@ -231,7 +293,7 @@ impl<'a> Answer<'a> {
     }
 }
 
-/// The hardware service serving `interface` as `instance`, or `None` while
+/// The hardware service serving an interface as an instance, or nothing while
 /// nothing has registered it.
 #[cfg(target_os = "android")]
 pub fn find<'a>(binder: &'a crate::driver::Binder, interface: &str, instance: &str) -> Result<Option<crate::driver::Handle<'a>>> {
@@ -265,9 +327,9 @@ pub fn describes(service: &crate::driver::Handle) -> Result<String> {
     let reply = service.transact(DESCRIBE, &Message::call(BASE)).context("ask the service what it serves")?;
     let mut read = Answer::new(reply.bytes());
     read.status().context("ask the service what it serves")?;
-    let frame = read.pointed().context("read the frame of what the service serves")?;
-    if frame.len() < FRAME_BYTES {
-        bail!("the service answered a frame of {} bytes", frame.len());
+    let pair = read.pointed().context("read the pair naming what the service serves")?;
+    if pair.len() < PAIR_BYTES {
+        bail!("the service answered a pair of {} bytes", pair.len());
     }
     let name = read.pointed().context("read the name of what the service serves")?;
     Ok(String::from_utf8_lossy(name.trim_suffix(&[0])).into_owned())
@@ -277,23 +339,26 @@ pub fn describes(service: &crate::driver::Handle) -> Result<String> {
 mod tests {
     use super::*;
 
-    /// Reads the parts of a written call back out of its own memory, the
-    /// way the driver does: the values, and each address among them.
-    fn written(m: &Message) -> Vec<(u32, u64, Vec<u8>)> {
-        m.addresses
-            .iter()
-            .map(|at| {
-                let raw = &m.data[*at as usize..*at as usize + ADDRESS_BYTES];
-                let flags = u32::from_le_bytes(raw[4..8].try_into().unwrap());
-                let points = u64::from_le_bytes(raw[8..16].try_into().unwrap());
-                let length = u64::from_le_bytes(raw[16..24].try_into().unwrap()) as usize;
-                let inside = u64::from_le_bytes(raw[24..32].try_into().unwrap());
-                let bytes = unsafe { std::slice::from_raw_parts(points as *const u8, length) }.to_vec();
-                assert_eq!(u32::from_le_bytes(raw[0..4].try_into().unwrap()), ADDRESS);
-                assert_eq!(u64::from_le_bytes(raw[32..40].try_into().unwrap()), 0);
-                (flags, inside, bytes)
-            })
-            .collect()
+    /// Where a call's own values start, once its interface name is written.
+    const OPENING: usize = 12;
+
+    /// The address written at the given place, read the way the driver and
+    /// the far side read one: its kind, its flags, what it points at, how
+    /// much is there, which address it sits inside, and where in that one.
+    fn address_at(m: &Message, at: usize) -> (u32, u32, u64, u64, u64, u64) {
+        let raw = &m.data[at..at + ADDRESS_BYTES];
+        (
+            u32::from_le_bytes(raw[0..4].try_into().unwrap()),
+            u32::from_le_bytes(raw[4..8].try_into().unwrap()),
+            u64::from_le_bytes(raw[8..16].try_into().unwrap()),
+            u64::from_le_bytes(raw[16..24].try_into().unwrap()),
+            u64::from_le_bytes(raw[24..32].try_into().unwrap()),
+            u64::from_le_bytes(raw[32..40].try_into().unwrap()),
+        )
+    }
+
+    fn held(at: u64, length: usize) -> Vec<u8> {
+        unsafe { std::slice::from_raw_parts(at as *const u8, length) }.to_vec()
     }
 
     #[test]
@@ -316,37 +381,64 @@ mod tests {
     }
 
     #[test]
-    fn bytes_are_written_as_a_frame_and_the_bytes_it_points_at() {
+    fn bytes_are_named_by_a_pair_and_then_pointed_at() {
         let mut m = Message::call("a.b@1.0::IC");
         m.bytes(&[1, 2, 3]);
-        let parts = written(&m);
-        assert_eq!(parts.len(), 2, "the frame, then the bytes");
-        assert_eq!(parts[0].0, 0, "the frame points inside nothing");
-        assert_eq!(parts[0].2.len(), FRAME_BYTES);
-        assert_eq!(u32::from_le_bytes(parts[0].2[8..12].try_into().unwrap()), 3, "how many bytes there are");
-        assert_eq!(parts[1].0, INSIDE_ANOTHER, "the bytes sit inside the frame");
-        assert_eq!(parts[1].1, 0, "inside the first address of the call");
-        assert_eq!(parts[1].2, vec![1, 2, 3]);
-        assert_eq!(m.pointed, FRAME_BYTES as u64 + WORD, "both rounded up to a word");
+        let pair = address_at(&m, OPENING);
+        assert_eq!(pair.0, ADDRESS);
+        assert_eq!(pair.1, 0, "the pair stands on its own");
+        assert_eq!(pair.3, PAIR_BYTES as u64, "how much room the pair takes");
+        let inner = address_at(&m, OPENING + ADDRESS_BYTES);
+        assert_eq!(inner.1, INSIDE_ANOTHER, "the bytes sit inside the pair");
+        assert_eq!(inner.2, pair.2, "and lie where the pair said they do");
+        assert_eq!(inner.3, 3, "how many bytes there are");
+        assert_eq!(inner.4, 0, "inside the first address of the call");
+        assert_eq!(inner.5, 0);
+        assert_eq!(held(inner.2, 3), vec![1, 2, 3]);
+        assert_eq!(m.addresses, vec![OPENING as u64, (OPENING + ADDRESS_BYTES) as u64], "both are addresses the driver is told of");
+        assert_eq!(m.pointed, PAIR_BYTES as u64 + WORD, "what it carries is rounded up to a word");
+    }
+
+    #[test]
+    fn a_run_of_nothing_is_written_but_the_driver_is_not_told_of_it() {
+        let mut m = Message::call("a.b@1.0::IC");
+        m.bytes(&[]);
+        assert_eq!(m.addresses, vec![OPENING as u64], "only the pair is one the driver carries");
+        let pair = address_at(&m, OPENING);
+        assert_eq!(pair.3, PAIR_BYTES as u64);
+        let inner = address_at(&m, OPENING + ADDRESS_BYTES);
+        assert_eq!(inner.1, INSIDE_ANOTHER, "the far side still steps over one");
+        assert_eq!(inner.2, 0, "naming nothing");
+        assert_eq!(inner.3, 0);
+        assert_eq!(m.pointed, PAIR_BYTES as u64, "nothing is carried for what is not there");
     }
 
     #[test]
     fn text_counts_its_characters_and_carries_a_terminator() {
         let mut m = Message::call("a.b@1.0::IC");
         m.text("default");
-        let parts = written(&m);
-        assert_eq!(u32::from_le_bytes(parts[0].2[8..12].try_into().unwrap()), 7, "the terminator is not counted");
-        assert_eq!(parts[1].2, b"default\0", "but it is carried");
+        let pair = address_at(&m, OPENING);
+        assert_eq!(pair.3, PAIR_BYTES as u64);
+        let inner = address_at(&m, OPENING + ADDRESS_BYTES);
+        assert_eq!(inner.3, 8, "the terminator is not counted");
+        assert_eq!(held(inner.2, 8), b"default\0", "but it is carried");
     }
 
     #[test]
-    fn the_frame_points_at_the_bytes_that_follow_it() {
+    fn bytes_in_a_run_of_records_name_the_run_where_it_lies() {
         let mut m = Message::call("a.b@1.0::IC");
-        m.bytes(&[9; 5]);
-        let parts = written(&m);
-        let in_frame = u64::from_le_bytes(parts[0].2[0..8].try_into().unwrap());
-        let raw = &m.data[m.addresses[1] as usize..];
-        assert_eq!(in_frame, u64::from_le_bytes(raw[8..16].try_into().unwrap()));
+        let run = m.raw(&[0; 64], 2, 64);
+        m.inside(run, 48, 0, 0);
+        let pair = address_at(&m, OPENING);
+        assert_eq!(pair.3, PAIR_BYTES as u64, "the pair names where the records lie");
+        let records = address_at(&m, OPENING + ADDRESS_BYTES);
+        assert_eq!(records.3, 64, "the records themselves");
+        assert_eq!(records.4, 0, "which stand inside the pair");
+        let inner = address_at(&m, OPENING + 2 * ADDRESS_BYTES);
+        assert_eq!(inner.1, INSIDE_ANOTHER);
+        assert_eq!(inner.2, 0, "nothing at the second record's own place");
+        assert_eq!(inner.4, 1, "inside the second address of the call, which is the records");
+        assert_eq!(inner.5, 48, "48 bytes into them");
     }
 
     #[test]

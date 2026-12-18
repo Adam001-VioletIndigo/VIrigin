@@ -162,6 +162,39 @@ impl Ramdisk {
         self.entries.iter().find(|e| e.name == name)
     }
 
+    /// Every entry's folders must be entries of their own: the kernel's
+    /// initramfs unpacker stops at the first file whose folder it finds not
+    /// there, and a recovery the phone cannot unpack is a phone that shows
+    /// nothing at all, not even the bootloader's own USB. The trim once left
+    /// folder entries out while the files below them stayed, so this is
+    /// checked on every image packed.
+    pub fn check_folders(&self) -> Result<()> {
+        let mut broken = Vec::new();
+        for e in &self.entries {
+            let parts: Vec<&str> = e.name.split('/').collect();
+            let mut at = String::new();
+            for part in &parts[..parts.len().saturating_sub(1)] {
+                if !at.is_empty() {
+                    at.push('/');
+                }
+                at.push_str(part);
+                match self.find(&at) {
+                    Some(dir) if dir.is_dir() => {}
+                    Some(_) => broken.push(format!("{at} is not a folder")),
+                    None => broken.push(format!("{at} is missing")),
+                }
+            }
+        }
+        if !broken.is_empty() {
+            bail!(
+                "the archive holds {} entries their folders are missing for: {}",
+                broken.len(),
+                broken.join("; ")
+            );
+        }
+        Ok(())
+    }
+
     /// Unpack the archive over `root`, as the kernel unpacks each archive of
     /// an initramfs over those before it: an entry takes the place of what
     /// is there of another kind, a folder already there stays, and each

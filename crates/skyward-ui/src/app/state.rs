@@ -196,8 +196,8 @@ pub struct State {
     pub modules: Option<Result<Vec<Module>, String>>,
     /// A module whose removal was asked for; a swipe confirms it. (VIrigin)
     pub module_delete: Option<usize>,
-    /// KernelSU's persistent safe-mode flag, as the runtime read it.
-    /// (VIrigin)
+    /// Safe mode ticked on the restart page, for a restart into the system.
+    /// Not kept: every visit to that page starts unticked. (VIrigin)
     pub safe_mode: bool,
     /// How fast data went over the network joined in the last second.
     pub traffic: Traffic,

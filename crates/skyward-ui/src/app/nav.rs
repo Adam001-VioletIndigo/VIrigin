@@ -327,7 +327,14 @@ impl App {
         match s {
             Screen::Mount => vec![Effect::ReadMounts],
             Screen::Filesystems => vec![Effect::ReadFilesystems],
-            Screen::Slot | Screen::Reboot => vec![Effect::ReadSlots],
+            Screen::Slot => vec![Effect::ReadSlots],
+            // Every visit to the restart page starts with safe mode
+            // unticked, so a tick cannot be left behind from an earlier
+            // visit. (VIrigin)
+            Screen::Reboot => {
+                self.state.safe_mode = false;
+                vec![Effect::ReadSlots]
+            }
             Screen::Systems => vec![Effect::ReadSystems],
             Screen::Restore => vec![self.find_backups()],
             Screen::Files => vec![Effect::ReadDir(self.state.files.path.clone())],
@@ -362,7 +369,7 @@ impl App {
                 self.state.skyward_check = SkywardCheck::Asking;
                 vec![Effect::CheckSkyward]
             }
-            Screen::Modules => vec![Effect::ReadModules, Effect::ReadSafeMode],
+            Screen::Modules => vec![Effect::ReadModules],
             Screen::Module(_) => vec![Effect::ReadModules],
             Screen::Wlan if self.state.wlan.as_ref().is_some_and(|w| w.power == Power::On) => vec![Effect::ScanWlan],
             // The address typed starts on the letters, as every field does.

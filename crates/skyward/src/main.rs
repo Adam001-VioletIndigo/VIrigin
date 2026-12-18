@@ -557,6 +557,30 @@ fn stage(what: &str) {
 #[cfg(not(target_os = "android"))]
 fn stage(_what: &str) {}
 
+/// The signals that end the run from outside, and what the journal says of
+/// them. Everything written to the journal is set down before the signal is
+/// let through, since a journal is what a run that ends without a failure
+/// leaves for the next boot.
+#[cfg(target_os = "android")]
+fn sighook() {
+    static RUN_HOOK: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    RUN_HOOK.get_or_init(|| {
+        for signum in [libc::SIGTERM, libc::SIGINT, libc::SIGQUIT, libc::SIGHUP, libc::SIGPIPE, libc::SIGXCPU, libc::SIGXFSZ] {
+            if let Err(e) = skyward_sys::on_signal(signum, ended_by_signal) {
+                let _ = skyward_sys::kmsg(&format!("signal {signum} is not hooked: {e:#}"));
+            }
+        }
+    });
+}
+
+/// Write down how the signal that ends this run was sent, then go on as the
+/// signal would have it.
+#[cfg(target_os = "android")]
+fn ended_by_signal(signum: libc::c_int, info: &libc::siginfo_t) {
+    debug::note(&format!("ended by {}", skyward_sys::signal_ending(signum, info)));
+    skyward_sys::end_as_hooked(signum);
+}
+
 /// Add a line to the journal without making a stage of it.
 #[cfg(target_os = "android")]
 fn note(text: &str) {
@@ -915,6 +939,11 @@ fn recovery() -> Result<()> {
             if !debug::opened() {
                 let _ = skyward_sys::kmsg("no journal kept: neither the cache nor the metadata is mounted");
             }
+            // A signal that ends the process from outside, as a watchdog or
+            // the kernel's memory keeper sends, leaves no failure: the
+            // journal keeps how the run was ended, and how far it had got,
+            // and the run goes on after a fault that can be waited out.
+            sighook();
         }
         // The recovery asks for adb first so that a failure later on can be
         // inspected: a port that came here with a function of its own, or

@@ -100,6 +100,13 @@ enum Cmd {
         /// the size they take is part of the trim budget.
         #[arg(long)]
         vendor_dir: Option<PathBuf>,
+        /// The files under the folder above that this run staged, relative to
+        /// it with a forward slash, comma-separated. Given, the packer reads
+        /// these and nothing else: a folder at the device end may hold more or
+        /// less than the host tree after a run, and what this run pushed is
+        /// the whole of what belongs in the image.
+        #[arg(long, value_delimiter = ',')]
+        vendor_files: Vec<String>,
         #[arg(long)]
         out: PathBuf,
     },
@@ -139,9 +146,29 @@ enum Cmd {
 }
 
 /// Collect the vendor files an Android build carries but this recovery's
-/// stock ramdisk omits. Names are relative to `dir`, so a staged tree whose
-/// files sit at vendor/bin/... and vendor/lib64/... installs them at those
-/// paths in the recovery ramdisk.
+/// stock ramdisk omits. Names are relative to `dir` and are the paths they
+/// take in the recovery ramdisk, so a staged tree whose files sit at
+/// vendor/bin/... and vendor/lib64/... installs them at those paths.
+/// The vendor files named by a comma-separated list, each read from the tree
+/// staged for this run. A name the tree does not hold is an error: the run
+/// pushed it, so an absent file means the two ends disagree.
+fn named_vendor_files(dir: &Path, names: &[String]) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut out = Vec::new();
+    for name in names {
+        let name = name.replace('\\', "/");
+        let name = name.trim_start_matches('/');
+        if name.is_empty() {
+            continue;
+        }
+        let path = dir.join(name);
+        let data = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+        println!("brings {name} in from {}", path.display());
+        out.push((name.to_string(), data));
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+
 fn vendor_files(dir: &Path) -> Result<Vec<(String, Vec<u8>)>> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -152,7 +179,11 @@ fn vendor_files(dir: &Path) -> Result<Vec<(String, Vec<u8>)>> {
             if path.is_dir() {
                 stack.push(path);
             } else if path.is_file() {
-                let name = path.strip_prefix(dir).expect("a child of the vendor tree").to_string_lossy().replace('\\', "/");
+                let name = path.strip_prefix(dir).expect("a child of the vendor tree").to_string_lossy();
+            // A tree staged on Windows carries folder names joined with
+                // a backslash below its root; the ramdisk takes neither a
+                // backslash nor a leading separator in a path.
+                let name = name.replace('\\', "/").trim_start_matches('/').to_string();
                 let data = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
                 println!("brings {name} in from {}", path.display());
                 out.push((name, data));
@@ -272,7 +303,7 @@ fn main() -> Result<()> {
             img.kernel = BootImage::read(&kernel)?.kernel;
             write(&out, &img, &img.to_bytes()?)
         }
-        Cmd::Recovery { stock, binary, system_init, config, font, font_license, ocean, mono: _, mono_license: _, trim, modules_dir, vendor_dir, out } => {
+        Cmd::Recovery { stock, binary, system_init, config, font, font_license, ocean, mono: _, mono_license: _, trim, modules_dir, vendor_dir, vendor_files: vendor_only, out } => {
             let size = partition_size(&stock)?;
             let mut img = BootImage::read(&stock)?;
             let compression = RamdiskCompression::detect(&img.ramdisk);
@@ -317,7 +348,8 @@ fn main() -> Result<()> {
                 }
             }
             let vendor = match &vendor_dir {
-                Some(dir) => vendor_files(dir)?,
+                Some(dir) if vendor_only.is_empty() => vendor_files(dir)?,
+                Some(dir) => named_vendor_files(dir, &vendor_only)?,
                 None => Vec::new(),
             };
             if trim {
@@ -343,7 +375,13 @@ fn main() -> Result<()> {
             // Install scripts look for the commands a stock recovery lacks
             // among its programs, and its unzip there too, a link to ziptool
             // until it points here; the recovery binary is each of them.
-            let (_, recovery) = paths::RECOVERY.rsplit_once('/').expect("the recovery binary is in a folder");
+            let (program_folder, recovery) = paths::RECOVERY.rsplit_once('/').expect("the recovery binary is in a folder");
+            // The stock recovery keeps bin as a link into system/bin, but
+            // it leaves system/bin without a folder of its own: the folder
+            // comes first, then the links the commands are.
+            if rd.find(program_folder).is_none() {
+                rd.add(program_folder, 0o755, Vec::new())?;
+            }
             for command in paths::COMMANDS {
                 rd.link(command, recovery)?;
             }
@@ -429,6 +467,9 @@ fn main() -> Result<()> {
             // image's properties, not a property here; see VBMETA_PROPERTIES.
             props.extend_from_slice(b"ro.build.version.security_patch=2026-05-01\nro.vendor.build.security_patch=2025-09-05\nro.build.version.release=16\n");
             rd.replace(paths::PROP_DEFAULT, props)?;
+            // A ramdisk the kernel's unpacker stops inside is a phone that
+            // boots to nothing: every file's folders are checked here.
+            rd.check_folders()?;
             img.ramdisk = rd.encode_as(compression)?;
             // The trimming measures the archive as the stock image packs it;
             // the image finally built is larger by what the packer adds. A
@@ -585,8 +626,24 @@ const REQUIRED_VENDOR_PREFIXES: &[&str] = &[
     "vendor/lib/modules/",
 ];
 
-fn required_vendor(name: &str) -> bool {
-    REQUIRED_VENDOR_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+/// The trees the trim never takes, whatever else it has taken: the recovery's
+/// own system folder and the vendor folders its init scripts run from.
+const NEVER_TRIMMED: [&str; 3] = ["system/", "vendor/bin", "vendor/lib64"];
+
+/// Whether the trim keeps this entry because the recovery runs on it: a file
+/// below one of the prefixes that matter, or a folder such files live under.
+///
+/// The folder half is the part the trim once got wrong: the stock ramdisk
+/// names a folder `vendor/etc`, which carries no trailing separator, so it
+/// matched no prefix and was dropped as part of the vendor trim while every
+/// file below it stayed. The kernel's initramfs unpacker stops inside such an
+/// archive, and a recovery it refuses is a phone that boots to nothing at all.
+fn keeps_tree(name: &str) -> bool {
+    let path = format!("{name}/");
+    let under = |prefix: &str| name.starts_with(prefix);
+    let above = |prefix: &str| prefix.starts_with(&path);
+    REQUIRED_VENDOR_PREFIXES.iter().any(|p| under(*p) || above(*p))
+        || NEVER_TRIMMED.iter().any(|p| under(*p) || above(*p))
 }
 
 /// What each step of [`trim_ramdisk`] takes out, in the order the phone
@@ -642,6 +699,11 @@ fn trim_ramdisk(
 ) -> Result<()> {
     // The image that matters is the one built after this, which is larger by
     // what the packer adds; the kernel is what the stock image has.
+    // Nothing here may fall behind the packer's own additions: the links
+    // under a folder leave it a folder even where it had none, so a trim of
+    // "vendor/" would take its folder out and leave bin/ a link into a folder
+    // that is not there. `keeps_tree` is where that rule is kept, folder
+    // entries included.
     for (what, prefixes) in TRIM {
         let packed = rd.encode_as(compression)?;
         let room_now = room(kernel, packed.len() + added, partition);
@@ -662,14 +724,14 @@ fn trim_ramdisk(
             }
             // The stock recovery rc files launch secure services, vold, and
             // Wi-Fi from these trees. They must survive the final vendor trim.
-            if required_vendor(&e.name) {
+            if keeps_tree(&e.name) {
                 kept += 1;
                 return true;
             }
             !prefixes.iter().any(|p| e.name.starts_with(p))
         });
         if kept > 0 {
-            println!("kept {kept} module(s) of {what}: the config brings the WLAN up");
+            println!("kept {kept} entries of {what}: the recovery runs on them");
         }
         println!("trimmed {what}: {} entries left", rd.entries.len());
     }
@@ -730,12 +792,25 @@ mod tests {
             "vendor/firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini",
             "vendor/lib/modules/qca_cld3_wlan.ko",
         ] {
-            assert!(required_vendor(path), "{path} must survive the vendor trim");
+            assert!(keeps_tree(path), "{path} must survive the vendor trim");
         }
         // This PD2141 stock inventory has no proven-safe module removal set;
         // preserve every vendor/lib/modules entry conservatively.
-        assert!(required_vendor("vendor/lib/modules/unneeded.ko"));
-        assert!(!required_vendor("vendor/lib/libunused.so"));
+        assert!(keeps_tree("vendor/lib/modules/unneeded.ko"));
+        assert!(!keeps_tree("vendor/lib/libunused.so"));
+        // The folders themselves are entries of their own in the stock archive,
+        // and a file whose folder entry is missing stops the kernel's unpacker.
+        for folder in [
+            "vendor",
+            "vendor/bin",
+            "vendor/etc",
+            "vendor/firmware",
+            "vendor/lib",
+            "vendor/lib/modules",
+            "vendor/lib64",
+        ] {
+            assert!(keeps_tree(folder), "the folder {folder} must survive the vendor trim");
+        }
     }
 
     #[test]

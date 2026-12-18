@@ -152,7 +152,7 @@ impl Haptics {
             if *playing == Some(this) {
                 *playing = None;
                 if let Err(e) = erase(&dev, this.0) {
-                    eprintln!("take away the click: {e}");
+                    crate::debug::note(&format!("the click is not taken away: {e:#}"));
                 }
             }
         });
