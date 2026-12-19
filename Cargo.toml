@@ -24,8 +24,6 @@ members = [
     "crates/skyward-bootimg",
     "crates/skyward-systems",
     "crates/skyward-system-init",
-    "crates/lz4flex-probe",
-    "crates/keymint-probe",
     "third_party/vendor/ring",
 ]
 

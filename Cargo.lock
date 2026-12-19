@@ -1483,17 +1483,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "keymint-probe"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "anyhow",
- "sha2 0.10.9",
- "skyward-binder",
- "skyward-crypto",
-]
-
-[[package]]
 name = "kurbo"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1625,17 +1614,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ecbdfe44b1bd960b68170b417450a628c43f7cf56bb3c5317e61cb230ee7f226"
 dependencies = [
  "twox-hash",
-]
-
-[[package]]
-name = "lz4flex-probe"
-version = "0.1.0"
-dependencies = [
- "abootimg-oxide",
- "anyhow",
- "cpio",
- "flate2",
- "lz4_flex 0.14.0",
 ]
 
 [[package]]
