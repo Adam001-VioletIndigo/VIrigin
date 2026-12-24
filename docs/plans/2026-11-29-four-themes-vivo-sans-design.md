@@ -1,4 +1,4 @@
-# Skyward and VIrigin theme design
+# VIrigin and VIrigin theme design
 
 ## Scope
 
@@ -9,11 +9,11 @@ Add four persistent UI themes without changing the page architecture:
 - `virigin-light`
 - `virigin-dark`
 
-VIrigin is an OriginOS-inspired Skyward presentation, not a byte-for-byte copy of vivo software. The recovery remains usable offline and gains no runtime theme dependency.
+VIrigin is an OriginOS-inspired VIrigin presentation, not a byte-for-byte copy of vivo software. The recovery remains usable offline and gains no runtime theme dependency.
 
 ## Runtime model
 
-`ThemeId` is the only theme identity in `State`. Light/dark is derived through `ThemeId::is_dark()`. `Theme` carries the selected ID plus its palette, hero and metrics. Legacy `Theme::light` and `Theme::dark` remain equivalent to the two Skyward IDs where compatibility helps tests and callers.
+`ThemeId` is the only theme identity in `State`. Light/dark is derived through `ThemeId::is_dark()`. `Theme` carries the selected ID plus its palette, hero and metrics. Legacy `Theme::light` and `Theme::dark` remain equivalent to the two VIrigin IDs where compatibility helps tests and callers.
 
 The picker uses one ordered descriptor table to produce labels, previews, hit rectangles and actions. It lays out a 2 x 2 grid. Preview tiles render from each candidate theme's palette and hero tokens. Drawing caches key on `ThemeId`, not a light/dark boolean.
 
@@ -28,7 +28,7 @@ Read precedence is: known `theme`, legacy `dark`, then `skyward-light`. Unknown 
 
 ## Visual tokens
 
-Skyward Light and Dark retain their current tokens. VIrigin Light uses a restrained neutral background, white surfaces, vivo-style blue accent and softer translucent status/hero treatment. VIrigin Dark uses near-black neutral surfaces with the same blue family and preserved danger/contrast semantics. Layout metrics remain shared so theme switching cannot move controls.
+VIrigin Light and Dark retain their current tokens. VIrigin Light uses a restrained neutral background, white surfaces, vivo-style blue accent and softer translucent status/hero treatment. VIrigin Dark uses near-black neutral surfaces with the same blue family and preserved danger/contrast semantics. Layout metrics remain shared so theme switching cannot move controls.
 
 ## Vivo Sans and licensing
 

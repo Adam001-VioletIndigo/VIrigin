@@ -1,29 +1,36 @@
-# VIrigin — Skyward for the vivo PD2141
+# VIrigin — VIrigin for the vivo PD2141
 
 English | [简体中文](README.zh-CN.md)
 
-<img src="crates/skyward-ui/resources/images/Main_About.png" alt="The About phone page's hero: the VIrigin wordmark over a blue sky" width="100%">
+<img src="docs/poster.png" alt="VIrigin — a Rust recovery for vivo / iQOO / Xiaomi phones" width="100%">
 
-The picture above is the hero of the **About phone** page. **The character in the
-background of that artwork is © Adam001.** Using it, or changing it, needs his
-permission. It is not public material, and neither the licence below nor
-anything else in this repository grants a right to it.
+VIrigin is a recovery written in Rust, from scratch — not based on TWRP or the
+AOSP stock recovery. The repository ships 23 device configs (`devices/*.toml`,
+among them Xiaomi 14, Redmi 8 and vivo/iQOO phones), so it is not tied to one
+device. This branch is the port to the **vivo PD2141** (iQOO 8 Pro, model
+V2141A), with the **VIrigin** interface: vivo Sans, the iQOO wordmark, a light
+and a dark theme, and an About page that names the phone it runs on.
 
-Skyward is a recovery written in Rust, from scratch. This branch is the port to
-the **vivo PD2141** (iQOO 8 Pro, model V2141A), with the **VIrigin** interface:
-vivo Sans, the iQOO wordmark, a light and a dark theme, and an About page that
-names the phone it runs on.
+The version line is this branch's own (v1.0.x), against the upstream
+kirklin/skyward v0.6.1 baseline; see [VERSION.md](VERSION.md).
 
-## What Skyward does
+## About the artwork
 
-The pages, the drivers they talk to and the packages they write are Skyward's
+The character in the background of the **About phone** page's artwork is
+**© Adam001**. Using it, or changing it, needs his permission. It is not public
+material, and neither the licence below nor anything else in this repository
+grants a right to it.
+
+## What VIrigin does
+
+The pages, the drivers they talk to and the packages they write are VIrigin's
 own. What is on the menu:
 
 - **Dual boot.** A second system on the same phone, packaged and started from
-  Skyward. Switching between the two rewrites two partitions and leaves the rest
+  VIrigin. Switching between the two rewrites two partitions and leaves the rest
   alone.
 - **Decryption.** `/data` opens with the screen lock, on phones whose keymaster
-  Skyward can reach.
+  VIrigin can reach.
 - **Installing.** Install scripts get `7za`, `zstd`, an `unzip` whose `-p`
   streams the image as it reads it, `avbctl` to turn off verified boot's checks,
   and `resetprop` to read and set properties. A partition image is routed by
@@ -34,7 +41,7 @@ own. What is on the menu:
   partition its file is named after, so `modem.img` goes to modem. Sparse images
   are expanded as they are written. While a system update waits to be merged,
   super and the logical partitions in it are not touched.
-- **Online updates.** The system and Skyward itself, from the phone. Under
+- **Online updates.** The system and VIrigin itself, from the phone. Under
   Advanced, Official firmware opens vivo's own firmware page; download the
   full package there and install it from Install. Automatic official OTA
   lookup and install is not wired up yet.
@@ -42,23 +49,31 @@ own. What is on the menu:
   lists KernelSU-style modules, with enable, disable, uninstall-on-reboot and
   undo controls. Safe mode makes KernelSU disable every module and skip its
   scripts on the next Android boot.
-- **Backup and restore.** The system, apps, photos and the IMEI.
+- **Backup and restore.** The system, apps, photos and the IMEI. A backup can
+  be sealed with an AES-256-GCM password (the key derived by PBKDF2), and a
+  sealed one asks for the password and opens itself when restored. VIrigin also
+  reads TWRP's backups: the old nandroid folders (`backup.yml` plus tar images)
+  and the newer gzip shard format (`<partition>.win000` on, with an `.info`
+  index and a `.sha2` beside each shard) are converted and restored.
 - **File manager and terminal.** The phone's files, and a root shell, on the
   phone.
 - **Connecting a computer.** Files and partitions over USB.
 - **Wiping data.** Every choice says what it wipes before it wipes it.
-- **Replacing the stock recovery.** Skyward answers the requests a system makes
+- **Replacing the stock recovery.** VIrigin answers the requests a system makes
   of a recovery, so the stock one can be flashed back and forth.
 - **Search.** A few letters find a page.
+- **Log packing.** One tap archives the recovery's logs to the storage, ready
+  to be shared.
+- **External themes.** `/data/media/0/VIrigin/theme.json` recolours every page.
 - **Advanced.** The tools to reach for when something breaks.
 - **About phone.** Battery health and charge cycles among the readings.
 - Reboot to system, recovery, fastboot, bootloader or EDL, and switch slots.
 - Light and dark themes.
 - 15 languages: 简体中文, 繁體中文, English, Türkçe, Русский, Українська, Español,
   Português (Brasil), Bahasa Indonesia, Tiếng Việt, Deutsch, Français, Italiano,
-  Polski and 日本語. Skyward starts in the system's language where it speaks it,
+  Polski and 日本語. VIrigin starts in the system's language where it speaks it,
   and in English otherwise.
-- Skyward starts on a phone with no system installed.
+- VIrigin starts on a phone with no system installed.
 
 ## On this phone
 
@@ -96,7 +111,7 @@ opening the update page says so instead of ending the recovery.
 
 ## Updates
 
-The Skyward update page asks this repository's releases, not upstream's:
+The VIrigin update page asks this repository's releases, not upstream's:
 `https://api.github.com/repos/Adam001-VioletIndigo/VIrigin/releases/latest`.
 Its layout follows the system's own update page: the version set large with a
 New badge, a card with a colour chip, and one full-width button. A release for
@@ -130,26 +145,25 @@ So this branch's own picture for this phone:
 
 ```sh
 SKYWARD_MODEL=PD2141 cargo ndk -t arm64-v8a --platform 30 build --release \
-  -p skyward -p skyward-pack --features skyward/vi
+  -p skyward -p skyward-pack
 ```
 
 and somebody else's picture, on any phone:
 
 ```sh
 SKYWARD_ABOUT_IMAGE=~/my-hero.png cargo ndk -t arm64-v8a --platform 30 build \
-  --release -p skyward -p skyward-pack --features skyward/vi
+  --release -p skyward -p skyward-pack
 ```
 
 Any 8-bit RGB or RGBA PNG will do. It is scaled to the hero card, so it does not
 have to be a particular size. The picture is drawn by the VIrigin interface,
-which is the `vi` feature; a build without it still embeds a hero but never shows
-one.
+which every build has since v1.0.4.
 
 ## Building
 
 ```sh
 export SKYWARD_MODEL=PD2141
-cargo ndk -t arm64-v8a --platform 30 build --release -p skyward -p skyward-pack --features skyward/vi
+cargo ndk -t arm64-v8a --platform 30 build --release -p skyward -p skyward-pack
 cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
 ```
 
@@ -187,19 +201,19 @@ adb reboot recovery
 ```
 
 `fastboot reboot recovery` does not work on this phone: the bootloader stays
-where it is. Skyward's adb is a root shell with no authorization on the phone;
+where it is. VIrigin's adb is a root shell with no authorization on the phone;
 unplug the cable when the phone is not yours.
 
 ## Licence
 
-Skyward is [GPL-3.0-or-later](LICENSE). The VIrigin work in this branch is
+VIrigin is [GPL-3.0-or-later](LICENSE). The VIrigin work in this branch is
 [AGPL-3.0-or-later](LICENSE-AGPL-3.0), and both obligations apply to the
 combined work. The vivo Sans font, the vendor modules and the artwork whose
 character is named above keep their own terms.
 
 ## Credits
 
-Skyward is by Kirk Lin — [kirklin/skyward](https://github.com/kirklin/skyward),
+VIrigin is by Kirk Lin — [kirklin/skyward](https://github.com/kirklin/skyward),
 v0.5.2 is what this branch is based on. The PD2141 port and the VIrigin
 interface are Adam001's. The interface text is set in vivo Sans Bold, vivo's own
 font, under vivo's font agreement.

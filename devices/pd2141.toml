@@ -1,4 +1,4 @@
-# PD2141 (vivo V2141A / SM8350 "Lahaina") device configuration for Skyward.
+# PD2141 (vivo V2141A / SM8350 "Lahaina") device configuration for VIrigin.
 #
 # Source of every value, in order of preference:
 #   1. a fact read from the phone itself in a READ-ONLY survey (adb shell
@@ -8,7 +8,7 @@
 #   3. omitted, with the reason in a comment. A guessed value would make
 #      Skyward mis-drive the hardware, which is worse than a missing line.
 #
-# Parsed for real with the crate Skyward ships (crates/skyward-config). Its
+# Parsed for real with the crate Skyward ships (crates/virigin-config). Its
 # Device struct is this schema; unknown keys are rejected by toml+serde, so
 # this file is a compile-and-run-verified instance, not a sketch.
 

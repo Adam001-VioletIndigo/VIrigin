@@ -2456,12 +2456,15 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 name = "skyward"
 version = "1.0.0"
 dependencies = [
+ "aes-gcm",
  "anyhow",
  "clap",
  "evdev",
+ "flate2",
  "hex",
  "libc",
  "procfs",
+ "ring",
  "skyward-backup",
  "skyward-binder",
  "skyward-block",
@@ -2480,6 +2483,7 @@ dependencies = [
  "skyward-systems",
  "skyward-ui",
  "skyward-vab",
+ "tar",
  "tempfile",
  "ureq",
  "zip 8.6.0",
@@ -2491,6 +2495,7 @@ name = "skyward-backup"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "flate2",
  "hex",
  "libc",
  "lz4_flex 0.14.0",
@@ -2786,6 +2791,8 @@ dependencies = [
  "quote",
  "serde",
  "serde_json",
+ "skyward-backup",
+ "skyward-files",
  "skyward-info",
  "skyward-install",
  "skyward-net",

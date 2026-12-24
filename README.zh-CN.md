@@ -1,43 +1,52 @@
-# VIrigin — 适用于 vivo PD2141 的 Skyward
+# VIrigin — 适用于 vivo PD2141 的 VIrigin
 
 [English](README.md) | 简体中文
 
-<img src="crates/skyward-ui/resources/images/Main_About.png" alt="关于本机页面的主图：蓝色天空上的 VIrigin 字标" width="100%">
+<img src="docs/poster.png" alt="VIrigin —— 适合 vivo / iQOO / Xiaomi 机型的 Rust 恢复环境" width="100%">
 
-上图是 recovery「关于本机」页面的主图。**图中背景里的角色形象版权归 Adam001 所有。**
-使用或修改该形象需征得本人同意。它不属于公开范畴，下方的许可证以及本仓库的其他任何内容
-都不构成对该形象的授权。
+VIrigin 是使用 Rust 从零编写的 recovery，不基于 TWRP，也不基于 AOSP 原生 recovery。仓库内置
+23 个设备配置（`devices/*.toml`，含 Xiaomi 14、Redmi 8、vivo/iQOO 等），并不绑定单一机型；
+本分支是 **vivo PD2141**（iQOO 8 Pro，型号 V2141A）的移植，并带有 **VIrigin** 界面：vivo Sans
+字体、iQOO 字标、明暗两套主题，以及一个会说出自己跑在哪台机上的「关于本机」页。
 
-Skyward 是使用 Rust 从零编写的 recovery。本分支是 **vivo PD2141**（iQOO 8 Pro，型号
-V2141A）的移植，并带有 **VIrigin** 界面：vivo Sans 字体、iQOO 字标、明暗两套主题，以及
-一个会说出自己跑在哪台机上的「关于本机」页。
+版本号自建（v1.0.x），对应上游 kirklin/skyward v0.6.1 基线，见 [VERSION.md](VERSION.md)。
 
-## Skyward 能做什么
+## 「关于本机」主图的版权
 
-页面、页面驱动的那些设备节点、它写下去的安装包，都是 Skyward 自己写的。菜单上有这些：
+「关于本机」页面主图背景中的角色形象 **版权归 Adam001 所有**。使用或修改该形象需征得本人
+同意。它不属于公开范畴，下方的许可证以及本仓库的其他任何内容都不构成对该形象的授权。
 
-- **双系统。** 同一台手机上装第二套系统，从 Skyward 打包并启动。两套之间切换只重写两个
+## VIrigin 能做什么
+
+页面、页面驱动的那些设备节点、它写下去的安装包，都是 VIrigin 自己写的。菜单上有这些：
+
+- **双系统。** 同一台手机上装第二套系统，从 VIrigin 打包并启动。两套之间切换只重写两个
   分区，其余不动。
-- **解密。** 用锁屏密码解开 `/data`，前提是这台机的 keymaster 能被 Skyward 接上。
+- **解密。** 用锁屏密码解开 `/data`，前提是这台机的 keymaster 能被 VIrigin 接上。
 - **安装。** 安装脚本可以用 `7za`、`zstd`、一个 `-p` 边读边吐的 `unzip`、关掉校验启动的
   `avbctl`，以及读写属性的 `resetprop`。分区镜像按内容判断去处：boot、init_boot、
   vendor_boot、recovery、dtbo、vbmeta 和整个 super 各归各的分区；erofs、ext4、f2fs 的
   镜像写进当前槽 super 里的任意逻辑分区，写之前先按镜像大小扩容，和 fastbootd 的做法
   一样；自己什么都不说的镜像，按文件名找分区，所以 `modem.img` 进 modem。sparse 格式
   边展开边写。有系统更新等着合并时，super 和它里面的逻辑分区不会被碰。
-- **在线更新。** 系统本身和 Skyward 自己，都在手机上更新。「高级」里的「官方固件」会打开
+- **在线更新。** 系统本身和 VIrigin 自己，都在手机上更新。「高级」里的「官方固件」会打开
   vivo 官网的固件页面，下载完整包后回到「安装」刷入；自动查询官方 OTA 包并直接安装的
   协议还没有接通。
 - **系统模块。** 「高级」里的「系统模块」读取 `/data/adb/modules`，按 KernelSU 的方式
   列出模块，可启用、禁用、标记卸载，也可撤销卸载标记。安全模式开关会让 KernelSU 在下次
   启动 Android 时禁用所有模块并跳过脚本。
-- **备份与恢复。** 系统、应用、照片和 IMEI。
+- **备份与恢复。** 系统、应用、照片和 IMEI。备份可设 AES-256-GCM 密码加密（PBKDF2 派生
+  密钥），恢复时输密码自动解密。也能读取 TWRP 的备份：旧的 nandroid 文件夹
+  （`backup.yml` + tar 镜像）和新的 gzip 分片格式（`<分区>.win000` 起，带 `.info` 索引与
+  `.sha2` 校验）都可以转换后恢复。
 - **文件管理与终端。** 手机上的文件，手机上的 root shell。
 - **连接电脑。** 走 USB 传文件、刷分区。
 - **清除数据。** 每一个选项都先说明它会清掉什么。
-- **替换官方 recovery。** 系统对 recovery 提的要求 Skyward 都会应答，所以官方那个可以来回
+- **替换官方 recovery。** 系统对 recovery 提的要求 VIrigin 都会应答，所以官方那个可以来回
   刷。
 - **搜索。** 敲几个字母就能找到页面。
+- **日志打包。** 一键把 recovery 日志归档到存储，方便反馈问题。
+- **主题外置。** `/data/media/0/VIrigin/theme.json` 可以自定义每个页面的颜色。
 - **高级工具。** 出问题时先来这里。
 - **关于本机。** 电池健康度、充电循环次数这些读数。
 - 重启到系统、recovery、fastboot、bootloader 或 EDL，以及切换槽位。
@@ -45,7 +54,7 @@ V2141A）的移植，并带有 **VIrigin** 界面：vivo Sans 字体、iQOO 字�
 - 15 种语言：简体中文、繁體中文、English、Türkçe、Русский、Українська、Español、
   Português (Brasil)、Bahasa Indonesia、Tiếng Việt、Deutsch、Français、Italiano、
   Polski、日本語。系统语言在支持之列就用系统语言，否则用英文。
-- 手机里没有系统时，Skyward 照样起得来。
+- 手机里没有系统时，VIrigin 照样起得来。
 
 ## 在这台机上
 
@@ -77,7 +86,7 @@ V2141A）的移植，并带有 **VIrigin** 界面：vivo Sans 字体、iQOO 字�
 
 ## 更新
 
-Skyward 更新页问的是本仓库的 release，不是上游的：
+VIrigin 更新页问的是本仓库的 release，不是上游的：
 `https://api.github.com/repos/Adam001-VioletIndigo/VIrigin/releases/latest`。
 页面版式照系统自己的更新页来：版本号放大并带 New 标记，一张带色块的卡片，
 底部一颗整宽按钮。给这台机发布的包要命名成
@@ -106,24 +115,24 @@ Skyward 更新页问的是本仓库的 release，不是上游的：
 
 ```sh
 SKYWARD_MODEL=PD2141 cargo ndk -t arm64-v8a --platform 30 build --release \
-  -p skyward -p skyward-pack --features skyward/vi
+  -p skyward -p skyward-pack
 ```
 
 换别人自己的图，任何机型都可以：
 
 ```sh
 SKYWARD_ABOUT_IMAGE=~/my-hero.png cargo ndk -t arm64-v8a --platform 30 build \
-  --release -p skyward -p skyward-pack --features skyward/vi
+  --release -p skyward -p skyward-pack
 ```
 
-8 位 RGB 或 RGBA 的 PNG 都行。图会被缩放到主图卡片里，所以不要求特定尺寸。画这张图的是
-VIrigin 界面，也就是 `vi` 这个 feature；不带它的构建照样会把图嵌进去，只是不会画出来。
+8 位 RGB 或 RGBA 的 PNG 都行。图会被缩放到主图卡片里，所以不要求特定尺寸。画这张图的 VIrigin 界面自 v1.0.4
+起是所有构建的默认，不再需要单独的 feature。
 
 ## 构建
 
 ```sh
 export SKYWARD_MODEL=PD2141
-cargo ndk -t arm64-v8a --platform 30 build --release -p skyward -p skyward-pack --features skyward/vi
+cargo ndk -t arm64-v8a --platform 30 build --release -p skyward -p skyward-pack
 cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
 ```
 
@@ -159,17 +168,17 @@ fastboot reboot
 adb reboot recovery
 ```
 
-`fastboot reboot recovery` 在这台机上不管用，bootloader 会停在原地。Skyward 的 adb 是不需要
+`fastboot reboot recovery` 在这台机上不管用，bootloader 会停在原地。VIrigin 的 adb 是不需要
 手机上确认的 root shell；手机不是自己的，就别插线。
 
 ## 许可
 
-Skyward 本体是 [GPL-3.0-or-later](LICENSE)。本分支的 VIrigin 部分是
+VIrigin 本体是 [GPL-3.0-or-later](LICENSE)。本分支的 VIrigin 部分是
 [AGPL-3.0-or-later](LICENSE-AGPL-3.0)，两者合起来时两份义务都适用。vivo Sans 字体、
 厂商内核模块，以及上面点名了角色形象的那张图，各自按自己的条款走。
 
 ## 致谢
 
-Skyward 由 Kirk Lin 编写，见 [kirklin/skyward](https://github.com/kirklin/skyward)，本分支
+VIrigin 由 Kirk Lin 编写，见 [kirklin/skyward](https://github.com/kirklin/skyward)，本分支
 基于 v0.5.2。PD2141 移植和 VIrigin 界面是 Adam001 的。界面文字使用 vivo 自己的 vivo Sans
 Bold，按 vivo 的字体授权使用。
