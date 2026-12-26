@@ -1,0 +1,65 @@
+# -*- coding: utf-8 -*-
+# OrangeFox v4 构建：以 v3 产物（of_fu3/ramdisk.cpio）为基底
+# 新增：完整 zh_CN（1106 条）+ NotoSansSC CJK 字体 + font.xml 全部指向 CJK
+# 删除：14 个拉丁字体文件（font.xml 已全部指向 CJK，不再需要）
+import gzip, sys, re, hashlib
+sys.path.insert(0, r'E:/tmp')
+import newc_tool as N
+
+BASE = r'E:/tmp/of_fu3/ramdisk.cpio'
+OUT  = r'F:/Projects/VIrigin/out/fixed'
+FONT = r'F:/Projects/VIrigin/out/work/fonts/NotoSansSC-subset.ttf'
+ZH   = r'F:/Projects/VIrigin/out/work/zh_CN_complete.xml'
+
+def sha(b): return hashlib.sha256(b).hexdigest()
+
+es = N.read_newc(open(BASE, 'rb').read())
+print('base entries', len(es))
+
+# 1) 完整 zh_CN
+zh_cn = open(ZH, 'rb').read()
+N.set_entry(es, 'twres/languages/zh_CN.xml', zh_cn, mode=0o100644, mtime=0)
+
+# 2) font.xml 全部指向 CJK 字体
+font_e = N.get_entry(es, 'twres/themes/font.xml')
+font_xml = font_e['body'].decode('utf-8')
+font_xml = re.sub(r'filename="[A-Za-z0-9_.-]+\.ttf"', 'filename="NotoSansSC-Regular.ttf"', font_xml)
+font_e['body'] = font_xml.encode('utf-8')
+
+# 3) 新增 CJK 字体，删除全部旧拉丁字体
+font_sub = open(FONT, 'rb').read()
+N.set_entry(es, 'twres/fonts/NotoSansSC-Regular.ttf', font_sub, mode=0o100644, mtime=0)
+removed = []
+for e in list(es):
+    n = e['name']
+    if n.startswith('twres/fonts/') and n != 'twres/fonts/NotoSansSC-Regular.ttf':
+        removed.append((n, e['filesize']))
+        es.remove(e)
+print('removed fonts:', len(removed), 'bytes:', sum(s for _, s in removed))
+
+# 4) 更新 ramdisk-files.sha256sum
+sum_e = N.get_entry(es, 'ramdisk-files.sha256sum')
+if sum_e is not None:
+    lines = sum_e['body'].decode('utf-8', 'replace').splitlines()
+    kv, order = {}, []
+    for ln in lines:
+        if '  ' in ln:
+            h, n = ln.split('  ', 1); kv[n.strip()] = h.strip(); order.append(n.strip())
+    def upd(name, body):
+        key = './' + name
+        kv[key] = sha(body)
+        if key not in order: order.append(key)
+    upd('twres/languages/zh_CN.xml', zh_cn)
+    upd('twres/fonts/NotoSansSC-Regular.ttf', font_sub)
+    upd('twres/themes/font.xml', font_e['body'])
+    for n, _ in removed:
+        kv.pop('./' + n, None)
+    order = [k for k in order if k in kv]
+    N.set_entry(es, 'ramdisk-files.sha256sum', '\n'.join('%s  %s' % (kv[k], k) for k in order).encode(), mode=0o100644, mtime=0)
+    print('sha256sum updated:', len(order))
+
+new_cpio = N.write_newc(es)
+gzc = gzip.compress(new_cpio, 9, mtime=0)
+open(OUT + '/TB330FU_virigin_v4_ramdisk.cpio.gz', 'wb').write(gzc)
+print('v4 ramdisk.gz', len(gzc), 'sha', sha(gzc)[:16])
+print('预计 boot: kernel_gz 10859851 + dtb 118073 + ramdisk', len(gzc), '=', 10859851 + 118073 + len(gzc) + 1700, '/', 33554432)

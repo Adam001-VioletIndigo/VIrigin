@@ -1,0 +1,34 @@
+# TB330FU (Lenovo Tab M11 教育版, MTK MT6768/MT8786) device configuration
+# for VIrigin. Values sourced from the DQSY-SEEWO-TB330FU project evidence:
+# fb0 sysfs, dtbo panel strings, OrangeFox v3 verified boot log (see
+# F:/Projects/DQSY-SEEWO-TB330FU/out/06_orangefox).
+
+[device]
+codename = "TB330FU"
+brand = "Lenovo"
+model = "TB330FU"
+marketname = "Tab M11"
+# A/B with recovery-as-boot: ro.boot.slot_suffix read _b on the running
+# device (OrangeFox v3 cold-boot log).
+ab = true
+soc = { hans = "MediaTek MT6768/MT8786", hant = "MediaTek MT6768/MT8786", en = "MediaTek MT6768/MT8786" }
+# ro.build.version.incremental of the installed 251029 firmware.
+os_version_prop = "ro.build.version.incremental"
+
+[display]
+# fb0: xres 1200, yres 1920 (sys/class/graphics/fb0, verified on device).
+width = 1200
+height = 1920
+# Not measured on the device; the schema default (0) keeps the UI at its
+# unscaled density rather than a guessed one.
+density = 320
+
+# [modules], [wlan], [haptics] are omitted: the MTK vendor module set and
+# touch/wlan bring-up are not surveyed yet. The recovery works without them;
+# they are follow-up work items, not guesses.
+
+[partitions]
+# /data is FBE v2 (dm-6 f2fs inlinecrypt on the verified boot) and /metadata
+# holds the wrapped keys; both are opened by the crypto stack through the
+# vendor keymaster/gatekeeper HALs staged by the packer, not by a config line.
+mounted = []

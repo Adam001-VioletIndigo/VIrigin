@@ -1,16 +1,16 @@
-# VIrigin — 适用于 vivo PD2141 的 VIrigin
+# VIrigin — 适用于 Android 手机通用的 VIrigin recovery
 
 [English](README.md) | 简体中文
 
-<img src="crates/skyward-ui/resources/images/Main_About.png" alt="关于本机页面的主图：蓝色天空上的 VIrigin 字标" width="100%">
+<img src="docs/poster.png" alt="关于本机页面的主图：蓝色天空上的 VIrigin 字标" width="100%">
 
 上图是 recovery「关于本机」页面的主图。**图中背景里的角色形象版权归 Adam001 所有。**
 使用或修改该形象需征得本人同意。它不属于公开范畴，下方的许可证以及本仓库的其他任何内容
 都不构成对该形象的授权。
 
-VIrigin 是使用 Rust 从零编写的 recovery。本分支是 **vivo PD2141**（iQOO 8 Pro，型号
-V2141A）的移植，并带有 **VIrigin** 界面：vivo Sans 字体、iQOO 字标、明暗两套主题，以及
-一个会说出自己跑在哪台机上的「关于本机」页。
+VIrigin 是使用 Rust 从零编写的 recovery。它不为某一款手机而生：`devices/` 目录描述了它
+打包适配的每一个机型，同一套程序会针对其中每一台编译。界面是 **VIrigin**：vivo Sans
+字体、明暗两套主题，以及一个会说出自己跑在哪台机上的「关于本机」页。
 
 ## VIrigin 能做什么
 
@@ -18,158 +18,132 @@ V2141A）的移植，并带有 **VIrigin** 界面：vivo Sans 字体、iQOO 字�
 
 - **双系统。** 同一台手机上装第二套系统，从 VIrigin 打包并启动。两套之间切换只重写两个
   分区，其余不动。
-- **解密。** 用锁屏密码解开 `/data`，前提是这台机的 keymaster 能被 VIrigin 接上。
-- **安装。** 安装脚本可以用 `7za`、`zstd`、一个 `-p` 边读边吐的 `unzip`、关掉校验启动的
-  `avbctl`，以及读写属性的 `resetprop`。分区镜像按内容判断去处：boot、init_boot、
-  vendor_boot、recovery、dtbo、vbmeta 和整个 super 各归各的分区；erofs、ext4、f2fs 的
-  镜像写进当前槽 super 里的任意逻辑分区，写之前先按镜像大小扩容，和 fastbootd 的做法
-  一样；自己什么都不说的镜像，按文件名找分区，所以 `modem.img` 进 modem。sparse 格式
-  边展开边写。有系统更新等着合并时，super 和它里面的逻辑分区不会被碰。
-- **在线更新。** 系统本身和 VIrigin 自己，都在手机上更新。「高级」里的「官方固件」会打开
-  vivo 官网的固件页面，下载完整包后回到「安装」刷入；自动查询官方 OTA 包并直接安装的
-  协议还没有接通。
-- **系统模块。** 「高级」里的「系统模块」读取 `/data/adb/modules`，按 KernelSU 的方式
-  列出模块，可启用、禁用、标记卸载，也可撤销卸载标记。安全模式开关会让 KernelSU 在下次
-  启动 Android 时禁用所有模块并跳过脚本。
-- **备份与恢复。** 系统、应用、照片和 IMEI。
-- **文件管理与终端。** 手机上的文件，手机上的 root shell。
-- **连接电脑。** 走 USB 传文件、刷分区。
-- **清除数据。** 每一个选项都先说明它会清掉什么。
-- **替换官方 recovery。** 系统对 recovery 提的要求 VIrigin 都会应答，所以官方那个可以来回
-  刷。
+- **解密。** 在 keymaster 能被 VIrigin 访问到的手机上，`/data` 用锁屏密码打开。
+- **安装。** 安装脚本带有 `7za`、`zstd`、一个边读边把镜像流出的 `unzip`、关闭校验启动
+  检查的 `avbctl`，以及读写属性的 `resetprop`。分区镜像按内容分流：boot、init_boot、
+  vendor_boot、recovery、dtbo、vbmeta 和整个 super 各归各的分区；erofs、ext4 或 f2fs
+  镜像先按镜像大小把 super 里的逻辑分区建出来（fastbootd 的做法）再写入；对自己一无所
+ 知的镜像按文件名落位，`modem.img` 进 modem。Sparse 镜像在写入时展开。系统更新等
+  待合并期间，super 和其中的逻辑分区不会被碰。
+- **在线更新。** 从手机上更新系统和 VIrigin 本身。「高级」里的官方固件会打开厂商自己的
+  固件页面，整包下载后从「安装」刷入。
+- **系统模块。** 「高级 → 系统模块」读取 `/data/adb/modules`，列出 KernelSU 风格的
+  模块，支持启用、停用、重启卸载与撤销。安全模式让 KernelSU 在下一次 Android 启动时
+  停用全部模块并跳过其脚本。
+- **备份与还原。** 系统、应用、照片和 IMEI。增量备份跳过父备份里已有的内容，备份也可
+  以落到 WebDAV 服务器上。
+- **文件管理与终端。** 手机上的文件，以及一个 root shell。
+- **连接电脑。** 通过 USB 访问文件与分区。
+- **清除数据。** 每一项在清除之前都会说明它要清什么。
+- **替换官方 recovery。** VIrigin 应答系统对 recovery 的请求，官方镜像可以随时刷回。
 - **搜索。** 敲几个字母就能找到页面。
-- **高级工具。** 出问题时先来这里。
-- **关于本机。** 电池健康度、充电循环次数这些读数。
+- **高级。** 出问题时的工具箱。
+- **关于本机。** 电池健康度和充电循环数都在读数里。
 - 重启到系统、recovery、fastboot、bootloader 或 EDL，以及切换槽位。
 - 明暗两套主题。
 - 15 种语言：简体中文、繁體中文、English、Türkçe、Русский、Українська、Español、
   Português (Brasil)、Bahasa Indonesia、Tiếng Việt、Deutsch、Français、Italiano、
-  Polski、日本語。系统语言在支持之列就用系统语言，否则用英文。
-- 手机里没有系统时，VIrigin 照样起得来。
-
-## 在这台机上
-
-已验证可用的：
-
-- 从 recovery 分区启动，在屏幕上画出页面。触摸和两个按键（电源、音量上）都能操作。
-- 熄屏后，触摸或任意按键都会点亮，而且没人碰的屏幕不会自己灭。
-- 冷启动时 `/data` 解密并挂载，`/sdcard` 就是机主的存储，电池、充电、存储的读数来自手机
-  自己的驱动。
-- Wi-Fi 驱动、固件和厂商的 supplicant 都起来了，WLAN 页就是能和它对话的客户端。
-- 振动马达用保留的那一条波形给出按键反馈。
-
-还没做到的：
-
-- **锁屏密码输不进去。** recovery 里 `keymaster@4.0/4.1` 不起服务，所以只有 vold 能在
-  没有密码的情况下装设备密钥和用户密钥时 `/data` 才打得开，等同于没设锁屏的手机。
-- 清 cache、MTP、装应用、sideload 和浏览器在这台机上还没验证。
-- fastbootd 只能从菜单进。
-
-验证了什么、怎么验的，在 [docs/pd2141.md](docs/pd2141.md)。
+  Polski、日本語。VIrigin 以系统语言中它说的那种启动，否则以英文。
+- VIrigin 可以在没有系统的手机上启动。
 
 ## 两个 Android 版本
 
-同一个 recovery 程序既跑在原厂 Android 14 的机上，也跑在 Android 16 移植上。
-两边的 vendor HAL 文件相同；不同的是打包时用的官方 recovery 底包，所以用
-`-Android 14` 或 `-Android 16` 选对应的 ramdisk。`/data` 密钥是不是按版本存放，
-从手机本身读出来，不做假设。单槽机没有更新需要合并，打开更新页会如实说明，
-而不是把 recovery 结束掉。
+同一套 recovery 程序既跑在手机的官方 Android 底包上，也跑在移植的 Android 上。两者
+共用同一套 vendor HAL 文件；区别只是镜像打在哪份官方 recovery 上——设备配置指定的官方
+底包决定用哪个 ramdisk 基底。`/data` 密钥是否分版本，从手机上读出来，而不是假设。单槽
+手机没有要合并的更新，打开更新页会如实说明，而不是让 recovery 结束。
 
 ## 更新
 
-VIrigin 更新页问的是本仓库的 release，不是上游的：
+VIrigin 的更新页询问的是本仓库的 releases，而不是上游的：
 `https://api.github.com/repos/Adam001-VioletIndigo/VIrigin/releases/latest`。
-页面版式照系统自己的更新页来：版本号放大并带 New 标记，一张带色块的卡片，
-底部一颗整宽按钮。给这台机发布的包要命名成
-`skyward-<tag>-pd2141-<底包版本>.zip`，也就是 release 工作流给出的名字。
+布局跟随系统自己的更新页：大号的版本号配 New 徽标、一张带颜色圆点的卡片、一个通宽的
+按钮。发布工作流给每个 zip 以它的 tag、机型与底包命名的文件名。
 
-## 编译进去的是哪张「关于本机」主图
+## 关于页主图是怎么编译进去的
 
-主图在编译界面时就定了，不是画页面时才选。`crates/skyward-ui/build.rs` 把选中的 PNG 复制
-成 `$OUT_DIR/about-hero.png`，`pages.rs` 再用 `include_bytes!` 把它嵌进二进制。同一份源码
-编两次，可以带两张不同的图，而二进制会告诉你它带的是哪一张。
+主图在编译界面时选定，而不是在画页面时。`crates/skyward-ui/build.rs` 把选中的 PNG 复制
+到 `$OUT_DIR/about-hero.png`，`pages.rs` 用 `include_bytes!` 嵌入这个文件。同一份源码的
+两次构建可以带两幅不同的图，二进制自己会说明它带的是哪一幅。
 
-默认是 `crates/skyward-ui/resources/images/Main_About.png`。两个环境变量可以改：
+默认是 `crates/skyward-ui/resources/images/Main_About.png`。两个环境变量可以改变它：
 
 | 变量 | 作用 |
 | --- | --- |
-| `SKYWARD_ABOUT_IMAGE` | 直接指定图片，绝对路径，或相对 `crates/skyward-ui/`。优先级最高；文件不存在、或不是 8 位 RGB/RGBA 的 PNG，会直接编译失败，而不是退回默认图。 |
-| `SKYWARD_ABOUT_ASSET_DIR` | 再多给一个找「按机型那张图」的目录，绝对路径，或相对 `resources/images/`。只有给 PD2141 编的构建才会读它。 |
+| `SKYWARD_ABOUT_IMAGE` | 直接指定图片，绝对路径或相对 `crates/skyward-ui/` 的路径。它的优先级最高；文件不存在或 PNG 不是 8 位 RGB/RGBA 时构建直接失败，而不是回退到默认。 |
+| `SKYWARD_ABOUT_ASSET_DIR` | 按机型找图的另一个位置，绝对路径或相对 `resources/images/` 的路径。 |
 
-`SKYWARD_MODEL`、`SKYWARD_DEVICE`、`SKYWARD_TARGET`、`PRODUCT`、`DEVICE`、
-`TARGET_PRODUCT` 里任意一个说出了 PD2141，这次构建就算给 PD2141 编的：`pd2141`、
-`pd2141a`、`2141`、`v2141a`、`iqoo8pro`，大小写和前后标点都无所谓。这样的构建会取
-`resources/images/models/PD2141/2141_About.png`，只要那个文件在、且是合法 PNG；不在就
-用 `Main_About.png`，不报错。本移植设的是 `SKYWARD_MODEL=PD2141`。
+当 `SKYWARD_MODEL`、`SKYWARD_DEVICE`、`SKYWARD_TARGET`、`PRODUCT`、`DEVICE` 或
+`TARGET_PRODUCT` 以机型配置的方式命名了机型时，这次构建就是该机型的构建。此时若
+`resources/images/models/<机型>/<图片>.png` 存在且是合法 PNG 就用它，否则用
+`Main_About.png`，不会报错。
 
-所以，本分支给这台机用的图：
+某机型自己的图：
 
 ```sh
-SKYWARD_MODEL=PD2141 cargo ndk -t arm64-v8a --platform 30 build --release \
+SKYWARD_MODEL=<model> cargo ndk -t arm64-v8a --platform 30 build --release \
   -p skyward -p skyward-pack --features skyward/vi
 ```
 
-换别人自己的图，任何机型都可以：
+任何手机上的任何人的图：
 
 ```sh
 SKYWARD_ABOUT_IMAGE=~/my-hero.png cargo ndk -t arm64-v8a --platform 30 build \
   --release -p skyward -p skyward-pack --features skyward/vi
 ```
 
-8 位 RGB 或 RGBA 的 PNG 都行。图会被缩放到主图卡片里，所以不要求特定尺寸。画这张图的是
-VIrigin 界面，也就是 `vi` 这个 feature；不带它的构建照样会把图嵌进去，只是不会画出来。
+任何 8 位 RGB 或 RGBA 的 PNG 都可以。它会被缩放到主图卡片，不必是特定尺寸。图由
+VIrigin 界面绘制，也就是 `vi` feature；没有它的构建仍会嵌入一张主图但从不显示。
 
-## 构建
+## 编译
 
 ```sh
-export SKYWARD_MODEL=PD2141
 cargo ndk -t arm64-v8a --platform 30 build --release -p skyward -p skyward-pack --features skyward/vi
 cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
 ```
 
-镜像是在手机自己的官方 recovery 上打包的，那份文件不在本仓库里：
+镜像打在手机自己的官方 recovery 之上，官方 recovery 不在本仓库里：
 
 ```sh
 target/aarch64-linux-android/release/skyward-pack recovery \
   --stock <官方 recovery 镜像> \
   --binary target/aarch64-linux-android/release/skyward \
   --system-init target/system-init/aarch64-linux-android/release/system-init \
-  --config devices/pd2141.toml \
+  --config devices/<device>.toml \
   --font crates/skyward-ui/resources/fonts/vivoSans-Bold.ttf \
   --font-license crates/skyward-ui/resources/fonts/vivoSans-License.txt \
   --mono crates/skyward-ui/resources/fonts/vivoSans-Bold.ttf \
   --mono-license crates/skyward-ui/resources/fonts/vivoSans-License.txt \
-  --modules-dir <厂商内核模块> --trim --out skyward-pd2141.img
+  --modules-dir <厂商模块目录> --trim --out skyward-<device>.img
 ```
 
-vivo Sans Bold 和 vivo 自己的授权文本随仓库分发，在
-`crates/skyward-ui/resources/fonts/`，与 vivo 发布的文件逐字节一致，未经修改；
-来源见 [PROVENANCE.md](crates/skyward-ui/resources/fonts/PROVENANCE.md)。厂商内核
-模块仍来自手机固件，不在本仓库里。
+vivo Sans Bold 与 vivo 的字体协议随仓库发布在
+`crates/skyward-ui/resources/fonts/`，与 vivo 分发的逐字节一致；见
+[PROVENANCE.md](crates/skyward-ui/resources/fonts/PROVENANCE.md)。厂商模块仍来自手机
+的固件，不在本仓库里。
 
 ## 刷入
 
-只刷 recovery 分区，并且先留着官方镜像以便刷回：
+只刷 recovery 分区，并且务必保留官方镜像以便刷回：
 
 ```sh
 adb reboot bootloader
-fastboot -s <序列号> flash recovery skyward-pd2141.img
+fastboot -s <序列号> flash recovery skyward-<device>.img
 fastboot reboot
 # 等系统起来，然后
 adb reboot recovery
 ```
 
-`fastboot reboot recovery` 在这台机上不管用，bootloader 会停在原地。VIrigin 的 adb 是不需要
-手机上确认的 root shell；手机不是自己的，就别插线。
+VIrigin 的 adb 是一个不需要在手机上授权的 root shell；手机不是你的时候，请拔掉数据线。
 
-## 许可
+## 许可证
 
-VIrigin 本体是 [GPL-3.0-or-later](LICENSE)。本分支的 VIrigin 部分是
-[AGPL-3.0-or-later](LICENSE-AGPL-3.0)，两者合起来时两份义务都适用。vivo Sans 字体、
-厂商内核模块，以及上面点名了角色形象的那张图，各自按自己的条款走。
+VIrigin 是 [GPL-3.0-or-later](LICENSE)。本分支中的 VIrigin �分为
+[AGPL-3.0-or-later](LICENSE-AGPL-3.0)，两条义务对合并后的作品同时适用。vivo Sans
+字体、厂商模块以及上文提到的角色形象保留各自的条款。
 
 ## 致谢
 
-VIrigin 由 Kirk Lin 编写，见 [kirklin/skyward](https://github.com/kirklin/skyward)，本分支
-基于 v0.5.2。PD2141 移植和 VIrigin 界面是 Adam001 的。界面文字使用 vivo 自己的 vivo Sans
-Bold，按 vivo 的字体授权使用。
+VIrigin 由 Kirk Lin 所作 —— [kirklin/skyward](https://github.com/kirklin/skyward)，
+本分支基于 v0.5.2。移植与 VIrigin 界面出自 Adam001。界面文字使用 vivo Sans Bold，
+vivo 自家的字体，依 vivo 的字体协议发布。

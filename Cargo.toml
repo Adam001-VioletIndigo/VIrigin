@@ -30,7 +30,7 @@ members = [
 [workspace.package]
 # PD2141 移植自建版本号：本仓库自己的版本线，不复用上游版本号。
 # 每个版本对应的上游基线记录在 VERSION.md。
-version = "1.0.0"
+version = "1.0.19"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 
