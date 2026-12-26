@@ -62,14 +62,40 @@ own. What is on the menu:
   and in English otherwise.
 - VIrigin starts on a phone with no system installed.
 
-## Two Android versions
+## Supported devices
 
-The same recovery program runs on a phone's stock Android base and on an Android
-port. The two share the same vendor HAL files; what differs is the stock
-recovery the image is packed on, so the stock build the device configuration
-names picks the matching ramdisk base. Whether the `/data` keys are versioned is
-read from the phone itself, not assumed. A single-slot phone has no update to
-merge, and opening the update page says so instead of ending the recovery.
+| Brand | Model | Codename | Tested |
+| --- | --- | --- | --- |
+| vivo | V2141A (iQOO 8 Pro) | PD2141 | ✅ on hardware |
+| Xiaomi | Xiaomi 13 | fuxi | build target |
+| Xiaomi | Xiaomi 13 Pro | nuwa | build target |
+| Xiaomi | Xiaomi 13 Ultra | ishtar | build target |
+| Xiaomi | Xiaomi 14 | houji | build target |
+| Xiaomi | Xiaomi 14 Pro | shennong | build target |
+| Xiaomi | Xiaomi 14 Ultra | aurora | build target |
+| Xiaomi | Xiaomi 15 | dada | build target |
+| Xiaomi | Xiaomi 15 Pro | haotian | build target |
+| Xiaomi | Xiaomi 15 Ultra | xuanyuan | build target |
+| Xiaomi | Xiaomi 17 | pudding | build target |
+| Xiaomi | Xiaomi 17 Pro | pandora | build target |
+| Xiaomi | Xiaomi 17 Pro Max | popsicle | build target |
+| Xiaomi | Xiaomi 17 Max | byron | build target |
+| Xiaomi | Xiaomi 17 Ultra | nezha | build target |
+| Redmi | REDMI K60 Pro | socrates | build target |
+| Redmi | REDMI K80 | zorn | build target |
+| Redmi | REDMI K80 Pro | miro | build target |
+| Redmi | REDMI K90 | annibale | build target |
+| Redmi | REDMI K90 Pro Max | myron | build target |
+| Redmi | REDMI K90 Ultra | warsaw | build target |
+| Redmi | REDMI K100 Pro | athens | build target |
+| Redmi | REDMI K100 Pro Max | songyuan | build target |
+| Lenovo | TB330FU | TB330FU | build target |
+
+Tested means verified on the actual phone. Build target means the device has a
+configuration in `devices/` and the workflow packs an image for it, but nobody
+has checked it on the hardware — reports and fixes are welcome. A new phone is
+one configuration file away: describe the stock recovery and the partitions in
+a `devices/<device>.toml` of its own.
 
 ## Updates
 
@@ -165,14 +191,14 @@ cable when the phone is not yours.
 
 ## Licence
 
-VIrigin is [GPL-3.0-or-later](LICENSE). The VIrigin work in this branch is
+Skyward is [GPL-3.0-or-later](LICENSE). The VIrigin work in this branch is
 [AGPL-3.0-or-later](LICENSE-AGPL-3.0), and both obligations apply to the
 combined work. The vivo Sans font, the vendor modules and the artwork whose
 character is named above keep their own terms.
 
 ## Credits
 
-VIrigin is by Kirk Lin — [kirklin/skyward](https://github.com/kirklin/skyward),
+Skyward is by Kirk Lin — [kirklin/skyward](https://github.com/kirklin/skyward),
 v0.5.2 is what this branch is based on. The port and the VIrigin interface are
 Adam001's. The interface text is set in vivo Sans Bold, vivo's own font, under
 vivo's font agreement.

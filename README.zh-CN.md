@@ -46,12 +46,38 @@ VIrigin 是使用 Rust 从零编写的 recovery。它不为某一款手机而生
   Polski、日本語。VIrigin 以系统语言中它说的那种启动，否则以英文。
 - VIrigin 可以在没有系统的手机上启动。
 
-## 两个 Android 版本
+## 已适配设备
 
-同一套 recovery 程序既跑在手机的官方 Android 底包上，也跑在移植的 Android 上。两者
-共用同一套 vendor HAL 文件；区别只是镜像打在哪份官方 recovery 上——设备配置指定的官方
-底包决定用哪个 ramdisk 基底。`/data` 密钥是否分版本，从手机上读出来，而不是假设。单槽
-手机没有要合并的更新，打开更新页会如实说明，而不是让 recovery 结束。
+| 品牌 | 机型 | 代号 | 已测试 |
+| --- | --- | --- | --- |
+| vivo | V2141A（iQOO 8 Pro） | PD2141 | ✅ 真机验证 |
+| Xiaomi | Xiaomi 13 | fuxi | 仅构建 |
+| Xiaomi | Xiaomi 13 Pro | nuwa | 仅构建 |
+| Xiaomi | Xiaomi 13 Ultra | ishtar | 仅构建 |
+| Xiaomi | Xiaomi 14 | houji | 仅构建 |
+| Xiaomi | Xiaomi 14 Pro | shennong | 仅构建 |
+| Xiaomi | Xiaomi 14 Ultra | aurora | 仅构建 |
+| Xiaomi | Xiaomi 15 | dada | 仅构建 |
+| Xiaomi | Xiaomi 15 Pro | haotian | 仅构建 |
+| Xiaomi | Xiaomi 15 Ultra | xuanyuan | 仅构建 |
+| Xiaomi | Xiaomi 17 | pudding | 仅构建 |
+| Xiaomi | Xiaomi 17 Pro | pandora | 仅构建 |
+| Xiaomi | Xiaomi 17 Pro Max | popsicle | 仅构建 |
+| Xiaomi | Xiaomi 17 Max | byron | 仅构建 |
+| Xiaomi | Xiaomi 17 Ultra | nezha | 仅构建 |
+| Redmi | REDMI K60 Pro | socrates | 仅构建 |
+| Redmi | REDMI K80 | zorn | 仅构建 |
+| Redmi | REDMI K80 Pro | miro | 仅构建 |
+| Redmi | REDMI K90 | annibale | 仅构建 |
+| Redmi | REDMI K90 Pro Max | myron | 仅构建 |
+| Redmi | REDMI K90 Ultra | warsaw | 仅构建 |
+| Redmi | REDMI K100 Pro | athens | 仅构建 |
+| Redmi | REDMI K100 Pro Max | songyuan | 仅构建 |
+| Lenovo | TB330FU | TB330FU | 仅构建 |
+
+「✅ 真机验证」表示已在实机上验证；「仅构建」表示 `devices/` 里有该机型的配置、
+发布工作流会打包镜像，但还没有人在实机上检验过——欢迎反馈与修复。添加一台新手机
+只需要一份它自己的 `devices/<device>.toml`，描述官方 recovery 与分区布局即可。
 
 ## 更新
 
@@ -138,12 +164,12 @@ VIrigin 的 adb 是一个不需要在手机上授权的 root shell；手机不�
 
 ## 许可证
 
-VIrigin 是 [GPL-3.0-or-later](LICENSE)。本分支中的 VIrigin �分为
+Skyward 是 [GPL-3.0-or-later](LICENSE)。本分支中的 VIrigin为
 [AGPL-3.0-or-later](LICENSE-AGPL-3.0)，两条义务对合并后的作品同时适用。vivo Sans
 字体、厂商模块以及上文提到的角色形象保留各自的条款。
 
 ## 致谢
 
-VIrigin 由 Kirk Lin 所作 —— [kirklin/skyward](https://github.com/kirklin/skyward)，
+Skyward 由 Kirk Lin 所作 —— [kirklin/skyward](https://github.com/kirklin/skyward)，
 本分支基于 v0.5.2。移植与 VIrigin 界面出自 Adam001。界面文字使用 vivo Sans Bold，
 vivo 自家的字体，依 vivo 的字体协议发布。
